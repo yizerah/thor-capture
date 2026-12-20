@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_description">Takes screenshots and screen recordings of the two AYN Thor screens with button combos. Reads which apps are on screen only when you capture.</string>
+
+    <string name="top">Top</string>
+    <string name="bottom">Bottom</string>
+    <string name="both">Both screens</string>
+
+    <string name="act_shot">Screenshot (both screens)</string>
+    <string name="act_shot_top">Screenshot (top)</string>
+    <string name="act_shot_bottom">Screenshot (bottom)</string>
+    <string name="act_record">Record (choose screen) / stop</string>
+    <string name="act_record_top">Record top / stop</string>
+    <string name="act_record_bottom">Record bottom / stop</string>
+    <string name="act_record_both">Record both / stop</string>
+
+    <string name="status_service_on">In service</string>
+    <string name="status_enable">Turn on</string>
+    <string name="status_other_tool">Another tool is handling Home and Back, so thor-capture leaves those two to it. Unassign its capture combos to avoid capturing twice.</string>
+
+    <string name="combo_none">Not set</string>
+    <string name="combo_clear">Clear</string>
+    <string name="combo_press">Hold two or more buttons together, then let go</string>
+    <string name="combo_help">## Button combos\n- Press the buttons **in any order**.\n- **Once**: the last button does not reach the game.\n- **Twice, 3 times, long**: pad buttons reach the game too.\n- **Usable**: Home, Back, A, B, X, Y, L1, R1, L2, R2, L3, R3, Select, Start.\n- The D-pad and sticks **cannot** be used.\n- Press **B** alone to cancel.</string>
+    <string name="combo_cancel">Cancel</string>
+
+    <string name="record_options">Recording</string>
+    <string name="record_audio">Sound</string>
+    <string name="audio_none">None</string>
+    <string name="audio_device">Device</string>
+    <string name="audio_mic">Mic</string>
+    <string name="audio_both">Both</string>
+    <string name="record_touches">Show touches</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="record_fps">Frame rate</string>
+    <string name="record_size">Resolution</string>
+    <string name="size_native">Original</string>
+    <string name="capture_info">Save app and game names in files</string>
+
+    <string name="msg_shot_saved">Screenshot saved</string>
+    <string name="msg_shot_failed">Screenshot failed</string>
+    <string name="msg_recording">Recording started</string>
+    <string name="msg_record_saved">Recording saved</string>
+    <string name="msg_record_stopped">Recording stopped early and was saved: %1$s</string>
+    <string name="msg_record_failed">Recording failed: %1$s</string>
+    <string name="msg_no_screen">That screen is off or not there</string>
+    <string name="msg_root_missing">Recording needs root</string>
+    <string name="reason_screen_off">a screen turned off</string>
+    <string name="reason_rotated">the screen changed</string>
+    <string name="reason_storage">storage is almost full</string>
+    <string name="notif_recording">Recording the screen</string>
+    <string name="notif_stop">Stop</string>
+    <string name="press_once">Once</string>
+    <string name="press_double">Twice</string>
+    <string name="press_triple">3 times</string>
+    <string name="press_long">Long</string>
+    <string name="press_pick">How will you press it?</string>
+    <string name="combo_press_any">Press the button once and let go. For several, hold them together</string>
+    <string name="capture_title">Screenshot</string>
+    <string name="shot_settings">Screenshot settings</string>
+    <string name="record_settings">Recording settings</string>
+    <string name="settings">Settings</string>
+    <string name="close">Close</string>
+    <string name="title" translatable="false">thor capture</string>
+    <string name="help">Help</string>
+    <string name="guide_access">Turn on the thor-capture accessibility service with the button below or in Android Settings → Accessibility.</string>
+    <string name="guide_root">AYN script service not found: recording and game names need an AYN Thor with Force SELinux off.</string>
+    <string name="open_accessibility">Open accessibility settings</string>
+    <string name="language">Language</string>
+    <string name="save_folder">Save to</string>
+    <string name="folder_default">Default</string>
+    <string name="folder_rejected">Only folders inside %1$s can be used.</string>
+    <string name="capture_info_for">(for %1$s)</string>
+</resources>

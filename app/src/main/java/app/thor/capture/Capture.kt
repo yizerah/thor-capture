@@ -1,0 +1,386 @@
+package app.thor.capture
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.media.MediaMetadataRetriever
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.provider.MediaStore
+import android.util.DisplayMetrics
+import android.view.Display
+import android.view.accessibility.AccessibilityWindowInfo
+import app.thor.capture.core.CaptureTag
+import app.thor.capture.core.Prefs
+import app.thor.capture.core.Root
+import app.thor.capture.core.SaveFolder
+import app.thor.capture.root.GameTool
+import app.thor.capture.root.Recorder
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.math.roundToInt
+
+/** Above 60 only when the top screen runs at 120 Hz; the bottom panel is really 60 Hz. */
+fun frameRate(wanted: Int, target: Target, topHz: Float) =
+    if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
+
+/** Screenshots and screen recordings. */
+class Capture(private val service: CaptureService) {
+    private val main = Handler(Looper.getMainLooper())
+    private val displays = service.getSystemService(DisplayManager::class.java)
+    @Volatile private var recorder: LocalSocket? = null
+    @Volatile private var stopWanted = false
+    @Volatile private var busy = false
+
+    /** What is being recorded; set from the press until the file is saved. */
+    @Volatile var recording: Target? = null
+        private set
+
+    private fun bottom(): Int? {
+        val others = displays.displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
+        return (others.firstOrNull { it.flags and Display.FLAG_PRESENTATION != 0 } ?: others.firstOrNull())?.displayId
+    }
+
+    private fun on(id: Int?) = id?.takeIf { displays.getDisplay(it).let { d -> d != null && d.state != Display.STATE_OFF } }
+
+    private fun screens(target: Target): List<Int> = when (target) {
+        Target.TOP -> listOfNotNull(on(Display.DEFAULT_DISPLAY))
+        Target.BOTTOM -> listOfNotNull(on(bottom()))
+        Target.BOTH -> listOfNotNull(on(Display.DEFAULT_DISPLAY), on(bottom()))
+    }
+
+    /** The app on top of each screen, read once, now. */
+    private fun apps(): Map<Int, String> {
+        service.clearCache()
+        val all = service.windowsOnAllDisplays
+        return (0 until all.size()).mapNotNull { i ->
+            val id = all.keyAt(i)
+            val size = DisplayMetrics().also { @Suppress("DEPRECATION") displays.getDisplay(id)?.getRealMetrics(it) }
+            all.valueAt(i).firstNotNullOfOrNull { window ->
+                // a second-screen Presentation is not an application window but covers the screen
+                val covering = window.type !in KNOWN_KINDS &&
+                    Rect().also(window::getBoundsInScreen).let { it.width() * it.height() * 5L >= size.widthPixels * size.heightPixels * 4L }
+                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION && !covering) null
+                else window.root?.packageName?.toString()?.takeUnless(::ignored)
+            }?.let { id to it }
+        }.toMap()
+    }
+
+    private fun ignored(pkg: String) = pkg == service.packageName || pkg == "android" || pkg == "com.android.systemui" ||
+        pkg.startsWith("com.odin.gameassistant") || pkg.startsWith("com.odin.dualscreen.assistant") || "permissioncontroller" in pkg
+
+    /** Reads the apps on [ids] now and asks once, in the background, which game each runs. */
+    private fun tag(ids: List<Int>, fps: Int? = null): () -> String? {
+        if (!Prefs.flag("capture_info", true)) return { null }
+        val apps = apps()
+        val top = apps[Display.DEFAULT_DISPLAY].takeIf { Display.DEFAULT_DISPLAY in ids }
+        val low = bottom()?.let { id -> apps[id].takeIf { id in ids } }
+        val games = FutureTask(Callable { games(listOfNotNull(top, low).distinct()) })
+        thread { games.run() }
+        return {
+            val found = runCatching { games.get(4, TimeUnit.SECONDS) }.getOrDefault(emptyMap())
+            fun shown(pkg: String?) = pkg?.let { CaptureTag.Shown(it, found[it]) }
+            CaptureTag.json(shown(top), shown(low), fps)
+        }
+    }
+
+    private fun games(apps: List<String>): Map<String, CaptureTag.Game> {
+        val homes = service.packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL)
+            .map { it.activityInfo.packageName }.toSet()
+        val asked = apps.filter { it !in homes && Root.isPackage(it) }
+        if (asked.isEmpty() || !Root.available()) return emptyMap()
+        val line = Root.tool(GameTool::class.java, asked.joinToString(" ")) ?: return emptyMap()
+        return line.split('\t').drop(1).chunked(3).filter { it.size == 3 }.associate { (pkg, id, title) -> pkg to CaptureTag.Game(id, title) }
+    }
+
+    private fun name(target: Target, extension: String) =
+        "Thor_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}_${target.name.lowercase(Locale.ROOT)}.$extension"
+
+    private fun row(collection: Uri, name: String, mime: String, folder: String): Uri? =
+        service.contentResolver.insert(collection, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        })
+
+    private fun publish(uri: Uri) {
+        service.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+    }
+
+    /** Main thread. */
+    fun screenshot(target: Target) {
+        if (busy) return
+        val ids = screens(target)
+        if (ids.isEmpty()) return service.say(R.string.msg_no_screen)
+        busy = true
+        val wait = if (service.overlays.hidePill()) 100L else 0L
+        main.postDelayed({
+            val taken = if (ids.size > 1) target else if (ids[0] == Display.DEFAULT_DISPLAY) Target.TOP else Target.BOTTOM
+            val tag = tag(ids)
+            val shots = mutableListOf<Bitmap>()
+            fun take(index: Int) {
+                if (index == ids.size) {
+                    ids.forEach(service.overlays::flash)
+                    thread { save(shots, ids.size, taken, tag()) }
+                    return
+                }
+                service.takeScreenshot(ids[index], service.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        result.hardwareBuffer.use { buffer ->
+                            Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)?.let(shots::add)
+                        }
+                        // takeScreenshot is rate limited
+                        if (index + 1 < ids.size) main.postDelayed({ take(index + 1) }, 380) else take(index + 1)
+                    }
+
+                    override fun onFailure(error: Int) {
+                        busy = false
+                        service.say(R.string.msg_shot_failed)
+                    }
+                })
+            }
+            take(0)
+        }, wait)
+    }
+
+    private fun save(shots: List<Bitmap>, screens: Int, target: Target, tag: String?) {
+        val saved = runCatching {
+            check(shots.size == screens)
+            val width = shots.maxOf { it.width }
+            val image = Bitmap.createBitmap(width, shots.sumOf { it.height }, Bitmap.Config.ARGB_8888)
+            Canvas(image).apply {
+                drawColor(Color.BLACK)
+                var top = 0f
+                for (shot in shots) {
+                    drawBitmap(shot, (width - shot.width) / 2f, top, null)
+                    top += shot.height
+                }
+            }
+            val size = Prefs.text("shot_size", "0").toIntOrNull() ?: 0
+            val scale = if (size == 0) 1f else size / shots.minOf { minOf(it.width, it.height) }.toFloat()
+            val sized = if (scale >= 1f) image else {
+                Bitmap.createScaledBitmap(image, (image.width * scale).roundToInt(), (image.height * scale).roundToInt(), true)
+            }
+            val png = ByteArrayOutputStream().also { check(sized.compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
+            val folder = SaveFolder.SHOT.picked
+            val uri = row(
+                MediaStore.Images.Media.getContentUri(SaveFolder.volume(folder)), name(target, "png"), "image/png",
+                SaveFolder.path(folder),
+            )!!
+            runCatching {
+                service.contentResolver.openOutputStream(uri)!!.use { it.write(if (tag == null) png else CaptureTag.png(png, tag)) }
+                publish(uri)
+            }.onFailure { service.contentResolver.delete(uri, null, null) }.getOrThrow()
+        }
+        busy = false
+        service.say(if (saved.isSuccess) R.string.msg_shot_saved else R.string.msg_shot_failed)
+    }
+
+    fun toggle(target: Target) {
+        if (recording != null) stop() else start(target)
+    }
+
+    fun stop() {
+        stopWanted = true
+        val link = recorder ?: return
+        thread { runCatching { link.outputStream.write("STOP\n".toByteArray()) } }
+    }
+
+    /** Main thread. */
+    fun start(target: Target) {
+        if (recording != null) return
+        val ids = screens(target)
+        if (ids.isEmpty() || (target == Target.BOTH && ids.size < 2)) return service.say(R.string.msg_no_screen)
+        recording = target
+        stopWanted = false
+        thread(name = "record") {
+            runCatching { session(target, ids) }
+                .onFailure { service.say(service.getString(R.string.msg_record_failed, it.message ?: it.javaClass.simpleName)) }
+            recorder = null
+            recording = null
+            service.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        }
+    }
+
+    private fun session(target: Target, ids: List<Int>) {
+        if (!Root.available()) error(service.getString(R.string.msg_root_missing))
+        val folder = SaveFolder.RECORD.picked
+        val uri = row(
+            MediaStore.Video.Media.getContentUri(SaveFolder.volume(folder)), name(target, "mp4"), "video/mp4",
+            SaveFolder.path(folder),
+        ) ?: error("MediaStore")
+        var saved = false
+        try {
+            if (Prefs.flag("record_touches", false)) {
+                // remembered on disk so a killed process still puts it back
+                Prefs.set(TOUCHES, Root.exec("settings get system show_touches")?.toIntOrNull()?.toString() ?: "0")
+                Root.exec("settings put system show_touches 1")
+            }
+            val socket = "${service.packageName}.record"
+            LocalServerSocket(socket).use { server ->
+                val top = displays.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
+                val fps = frameRate(Prefs.text("record_fps", "30").toIntOrNull() ?: 30, target, top)
+                Root.spawn(
+                    Recorder::class.java,
+                    "$socket ${Process.myUid()} ${ids.joinToString(",")} ${Prefs.text("record_audio", "device")} $fps ${Prefs.text("record_size", "0")}",
+                )
+                // accept() has no timeout: connect to ourselves if the recorder never does
+                val give = Runnable { thread { runCatching { LocalSocket().use { it.connect(LocalSocketAddress(socket)) } } } }
+                main.postDelayed(give, 12_000)
+                val link = server.accept()
+                main.removeCallbacks(give)
+                link.use {
+                    if (link.peerCredentials.uid != 0) error("start timeout")
+                    service.contentResolver.openFileDescriptor(uri, "rw")!!.use { file ->
+                        link.setFileDescriptorsForSend(arrayOf(file.fileDescriptor))
+                        link.outputStream.write("GO\n".toByteArray())
+                        link.setFileDescriptorsForSend(null)
+                    }
+                    val replies = link.inputStream.bufferedReader()
+                    link.soTimeout = 15_000
+                    var line = replies.readLine() ?: error("recorder ended")
+                    var tag: () -> String? = { null }
+                    if (line.startsWith("STARTED")) {
+                        val fps = line.removePrefix("STARTED").trim().toIntOrNull()
+                        link.soTimeout = 0
+                        recorder = link
+                        notifyRecording()
+                        if (stopWanted) stop()
+                        // kept off the screen being recorded when only one is
+                        service.overlays.pill(service.getString(R.string.msg_recording), if (target == Target.BOTTOM) Display.DEFAULT_DISPLAY else null)
+                        tag = tag(ids, fps)
+                        line = replies.readLine() ?: error("recorder ended")
+                    }
+                    if (!line.startsWith("SAVED")) error(line.removePrefix("ERR "))
+                    runCatching {
+                        tag()?.let { json -> service.contentResolver.openOutputStream(uri, "wa")!!.use { it.write(CaptureTag.mp4Box(json)) } }
+                    }
+                    publish(uri)
+                    saved = true
+                    notifySaved(uri)
+                    val reason = line.removePrefix("SAVED").trim()
+                    service.say(
+                        if (reason.isEmpty()) service.getString(R.string.msg_record_saved)
+                        else service.getString(R.string.msg_record_stopped, words(reason)),
+                    )
+                }
+            }
+        } finally {
+            restoreTouches()
+            if (!saved) service.contentResolver.delete(uri, null, null)
+        }
+    }
+
+    private fun words(reason: String) = when (reason) {
+        "screen_off" -> service.getString(R.string.reason_screen_off)
+        "rotated" -> service.getString(R.string.reason_rotated)
+        "storage" -> service.getString(R.string.reason_storage)
+        else -> reason
+    }
+
+    private fun restoreTouches() {
+        val before = Prefs.text(TOUCHES, "")
+        if (before.isEmpty()) return
+        if (Root.exec("settings put system show_touches ${before.toIntOrNull() ?: 0}") != null) Prefs.set(TOUCHES, "")
+    }
+
+    /** After the app was killed: puts the touch setting back and publishes a recording the recorder finished. */
+    fun recover() {
+        service.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+        thread {
+            restoreTouches()
+            // the recorder may still be finishing its file: look once more
+            if (!publishFinished()) {
+                Thread.sleep(15_000)
+                publishFinished()
+            }
+        }
+    }
+
+    /** False when a pending recording cannot be published yet. */
+    private fun publishFinished(): Boolean {
+        var all = true
+        val query = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY) }
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.VOLUME_NAME)
+        service.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns, query, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                // a row on an SD card can only be updated through its own volume
+                val uri = Uri.withAppendedPath(MediaStore.Video.Media.getContentUri(cursor.getString(1)), cursor.getString(0))
+                // only a finalized file has a duration; anything else is left to expire
+                val published = runCatching {
+                    MediaMetadataRetriever().use {
+                        it.setDataSource(service, uri)
+                        it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) != null
+                    }.also { playable -> if (playable) publish(uri) }
+                }.getOrDefault(false)
+                if (!published) all = false
+            }
+        }
+        return all
+    }
+
+    private fun notifications(): NotificationManager = service.getSystemService(NotificationManager::class.java).also {
+        it.createNotificationChannel(NotificationChannel(CHANNEL, service.getString(R.string.record_options), NotificationManager.IMPORTANCE_LOW))
+    }
+
+    private fun notifyRecording() {
+        val stop = PendingIntent.getBroadcast(service, 0, Intent(STOP).setPackage(service.packageName), PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(service, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_recording)
+            .setContentTitle(service.getString(R.string.notif_recording))
+            .setUsesChronometer(true)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, service.getString(R.string.notif_stop), stop).build())
+            .build()
+        notifications().notify(NOTIFICATION, notification)
+    }
+
+    private fun notifySaved(uri: Uri) {
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val notification = Notification.Builder(service, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_saved)
+            .setContentTitle(service.getString(R.string.msg_record_saved))
+            .setContentIntent(PendingIntent.getActivity(service, 0, view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setAutoCancel(true)
+            .build()
+        notifications().notify(SAVED, notification)
+    }
+
+    companion object {
+        const val STOP = "app.thor.capture.STOP_RECORDING"
+        private const val CHANNEL = "record"
+        private const val NOTIFICATION = 1
+        private const val SAVED = 2
+        private const val TOUCHES = "touches_before"
+        private val KNOWN_KINDS = setOf(
+            AccessibilityWindowInfo.TYPE_APPLICATION, AccessibilityWindowInfo.TYPE_INPUT_METHOD, AccessibilityWindowInfo.TYPE_SYSTEM,
+            AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER,
+            AccessibilityWindowInfo.TYPE_MAGNIFICATION_OVERLAY,
+        )
+    }
+}

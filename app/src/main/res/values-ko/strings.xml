@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="service_description">AYN Thor의 두 화면을 버튼 조합으로 캡처·녹화합니다. 켜져 있는 앱은 캡처하는 순간에만 확인합니다.</string>
+
+    <string name="top">위 화면</string>
+    <string name="bottom">아래 화면</string>
+    <string name="both">두 화면</string>
+
+    <string name="act_shot">두 화면 스크린샷</string>
+    <string name="act_shot_top">위 화면 스크린샷</string>
+    <string name="act_shot_bottom">아래 화면 스크린샷</string>
+    <string name="act_record">녹화 선택 창 / 정지</string>
+    <string name="act_record_top">위 화면 녹화 / 정지</string>
+    <string name="act_record_bottom">아래 화면 녹화 / 정지</string>
+    <string name="act_record_both">두 화면 녹화 / 정지</string>
+
+    <string name="status_service_on">작동 중</string>
+    <string name="status_enable">켜기</string>
+    <string name="status_other_tool">다른 앱이 Home·Back을 사용하고 있어 두 버튼은 그 앱에 맡겨요. 두 번 찍히지 않게 그 앱의 캡처 콤보는 해제해 주세요.</string>
+
+    <string name="combo_none">지정 안 함</string>
+    <string name="combo_clear">해제</string>
+    <string name="combo_press">버튼 두 개 이상을 함께 누른 뒤 떼세요</string>
+    <string name="combo_help">## 버튼 조합\n- 버튼 순서는 **상관없어요**.\n- **한 번**: 마지막 버튼은 게임에 전달되지 않아요.\n- **두 번·세 번·길게**: 패드 버튼이 게임에도 전달돼요.\n- **쓸 수 있는 버튼**: Home, Back, A, B, X, Y, L1, R1, L2, R2, L3, R3, Select, Start\n- 십자키와 스틱은 **안 돼요**.\n- **B**만 눌렀다 떼면 취소돼요.</string>
+    <string name="combo_cancel">취소</string>
+
+    <string name="record_options">녹화</string>
+    <string name="record_audio">소리</string>
+    <string name="audio_none">없음</string>
+    <string name="audio_device">기기 소리</string>
+    <string name="audio_mic">마이크</string>
+    <string name="audio_both">기기+마이크</string>
+    <string name="record_touches">터치 표시</string>
+    <string name="on">켬</string>
+    <string name="off">끔</string>
+    <string name="record_fps">프레임</string>
+    <string name="record_size">해상도</string>
+    <string name="size_native">원본</string>
+    <string name="capture_info">파일에 앱·게임 이름 저장</string>
+
+    <string name="msg_shot_saved">스크린샷을 저장했어요</string>
+    <string name="msg_shot_failed">스크린샷에 실패했어요</string>
+    <string name="msg_recording">녹화를 시작했어요</string>
+    <string name="msg_record_saved">녹화를 저장했어요</string>
+    <string name="msg_record_stopped">녹화가 중간에 멈춰 저장했어요: %1$s</string>
+    <string name="msg_record_failed">녹화에 실패했어요: %1$s</string>
+    <string name="msg_no_screen">그 화면이 꺼져 있거나 없어요</string>
+    <string name="msg_root_missing">녹화에는 root가 필요해요</string>
+    <string name="reason_screen_off">화면이 꺼짐</string>
+    <string name="reason_rotated">화면 방향·크기가 바뀜</string>
+    <string name="reason_storage">저장 공간 부족</string>
+    <string name="notif_recording">화면 녹화 중</string>
+    <string name="notif_stop">정지</string>
+    <string name="press_once">한 번</string>
+    <string name="press_double">두 번</string>
+    <string name="press_triple">세 번</string>
+    <string name="press_long">길게</string>
+    <string name="press_pick">어떻게 누를까요?</string>
+    <string name="combo_press_any">버튼을 한 번 눌렀다 떼세요. 여러 개면 함께 누르세요</string>
+    <string name="capture_title">스크린샷</string>
+    <string name="shot_settings">스크린샷 설정</string>
+    <string name="record_settings">녹화 설정</string>
+    <string name="settings">설정</string>
+    <string name="close">닫기</string>
+    <string name="help">도움말</string>
+    <string name="guide_access">아래 버튼이나 안드로이드 설정 → 접근성에서 thor-capture 접근성 서비스를 켜 주세요.</string>
+    <string name="guide_root">AYN 스크립트 서비스를 찾을 수 없어요. 녹화와 게임 이름 저장에는 Force SELinux를 끈 AYN Thor가 필요해요.</string>
+    <string name="open_accessibility">접근성 설정 열기</string>
+    <string name="language">언어</string>
+    <string name="save_folder">저장 폴더</string>
+    <string name="folder_default">기본값</string>
+    <string name="folder_rejected">%1$s 안의 폴더만 쓸 수 있어요.</string>
+    <string name="capture_info_for">(%1$s용)</string>
+</resources>

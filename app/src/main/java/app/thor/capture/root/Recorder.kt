@@ -1,0 +1,435 @@
+package app.thor.capture.root
+
+import android.content.Context
+import android.graphics.Rect
+import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.MediaRecorder
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.opengl.EGL14
+import android.opengl.EGLExt
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.system.Os
+import android.view.Surface
+import java.io.FileDescriptor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+import kotlin.math.roundToInt
+import kotlin.system.exitProcess
+
+/**
+ * Root screen recorder: mirrors one or both screens, stacks them, and writes an MP4.
+ *
+ * `<socket> <appUid> <displays> <audio> <fps> <size>`: the app passes the output file descriptor with a
+ * `GO` line and ends the recording with `STOP` (or by going away); replies are `STARTED <fps>` (the rate the
+ * encoder took), `SAVED [reason]`, `ERR reason`. A failure while recording still finishes the file: `SAVED` with the failure as its reason.
+ */
+object Recorder {
+    private val stop = AtomicBoolean(false)
+    @Volatile private var reason = ""
+    private var socket: LocalSocket? = null
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        var code = 0
+        try {
+            @Suppress("DEPRECATION")
+            Looper.prepareMainLooper()
+            val link = LocalSocket().also { socket = it }
+            link.connect(LocalSocketAddress(args[0]))
+            require(link.peerCredentials.uid == args[1].toInt()) { "peer" }
+            require(readLine(link) == "GO") { "handshake" }
+            val output = link.ancillaryFileDescriptors!!.first()
+            thread(isDaemon = true) {
+                runCatching { readLine(link) }
+                stop.set(true)
+            }
+            val (displays, audio, fps, size) = args.takeLast(4)
+            record(output, displays.split(',').map { it.toInt() }, audio, fps.toInt(), size.toInt())
+            report("SAVED $reason".trim())
+        } catch (t: Throwable) {
+            report("ERR ${t.cause ?: t}")
+            code = 1
+        }
+        Runtime.getRuntime().halt(code)
+        exitProcess(code)
+    }
+
+    private fun readLine(link: LocalSocket): String {
+        val text = StringBuilder()
+        while (true) {
+            val c = link.inputStream.read()
+            if (c < 0 || c == '\n'.code) return text.toString()
+            text.append(c.toChar())
+        }
+    }
+
+    private fun report(line: String) {
+        runCatching { socket?.outputStream?.write("$line\n".toByteArray()) }
+    }
+
+    private class Screen(val id: Int) {
+        private val info = Class.forName("android.hardware.display.DisplayManagerGlobal").let { dm ->
+            dm.getMethod("getDisplayInfo", Int::class.javaPrimitiveType)
+                .invoke(dm.getMethod("getInstance").invoke(null), id)!!
+        }
+
+        private fun int(name: String) = info.javaClass.getField(name).getInt(info)
+        val width = int("logicalWidth")
+        val height = int("logicalHeight")
+        val layerStack = int("layerStack")
+        val rotation = int("rotation")
+        val on = int("state") != 1
+    }
+
+    private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int) {
+        val screens = ids.map(::Screen)
+        // needs the main looper, and a failure here must end the run before anything is written
+        val context = if (audio == "none") null else systemContext()
+        val device = context?.takeIf { audio != "mic" }?.let(::playbackRecord)
+        val mic = context?.takeIf { audio != "device" }?.let(::microphone)
+        val scale = if (size == 0) 1f else size / screens.minOf { minOf(it.width, it.height) }.toFloat()
+        fun scaled(v: Int) = (v * scale).roundToInt() / 8 * 8
+        val width = screens.maxOf { scaled(it.width) }
+        val height = screens.sumOf { scaled(it.height) }
+
+        val (video, rate) = videoEncoder(width, height, fps)
+        val muxer = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val sink = Sink(muxer, if (audio == "none") 1 else 2)
+        val gl = Gl(video.createInputSurface())
+        video.start()
+
+        val thread = HandlerThread("frames").apply { start() }
+        var top = 0
+        val sources = screens.map { screen ->
+            val w = scaled(screen.width)
+            val h = scaled(screen.height)
+            Source(screen, gl.texture(), Rect((width - w) / 2, height - top - h, (width + w) / 2, height - top), Handler(thread.looper))
+                .also { top += h }
+        }
+        val tokens = sources.map(::mirror)
+
+        val videoDrain = thread(name = "video") { guard { drain(video, sink) } }
+        val audioJob = if (context == null) null else thread(name = "audio") { guard { recordAudio(device, mic, sink) } }
+        report("STARTED $rate")
+
+        val frame = 1_000_000_000L / rate
+        var next = System.nanoTime()
+        var checked = next
+        guard {
+            while (!stop.get()) {
+                val now = System.nanoTime()
+                if (now < next) {
+                    Thread.sleep((next - now) / 1_000_000, ((next - now) % 1_000_000).toInt())
+                    continue
+                }
+                next = maxOf(next + frame, now)
+                var changed = false
+                for (source in sources) if (source.dirty.getAndSet(false)) {
+                    source.texture.updateTexImage()
+                    changed = true
+                }
+                if (changed) gl.draw(sources)
+                if (now - checked > 1_000_000_000L) {
+                    checked = now
+                    check(screens, output)
+                }
+            }
+            // a still picture sends no new frames: draw at the end so the video lasts as long as the sound, and twice,
+            // because the file gives the last frame the length of the gap before it
+            repeat(2) {
+                gl.draw(sources)
+                Thread.sleep(frame / 1_000_000)
+            }
+        }
+
+        val control = Class.forName("android.view.SurfaceControl")
+        guard {
+            tokens.forEach { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, it) }
+            video.signalEndOfInputStream()
+        }
+        videoDrain.join(8000)
+        audioJob?.join(8000)
+        muxer.stop()
+        muxer.release()
+    }
+
+    /** A failure ends the recording, keeping what was recorded so far. */
+    private fun guard(block: () -> Unit) {
+        runCatching(block).onFailure {
+            reason = (it.cause ?: it).toString().replace('\n', ' ')
+            stop.set(true)
+        }
+    }
+
+    private fun check(screens: List<Screen>, output: FileDescriptor) {
+        val now = screens.map { Screen(it.id) }
+        val free = Os.fstatvfs(output).let { it.f_bavail * it.f_bsize }
+        reason = when {
+            now.any { !it.on } -> "screen_off"
+            now.zip(screens).any { (a, b) -> a.rotation != b.rotation || a.width != b.width } -> "rotated"
+            free < 64L shl 20 -> "storage"
+            else -> return
+        }
+        stop.set(true)
+    }
+
+    private fun videoEncoder(width: Int, height: Int, fps: Int): Pair<MediaCodec, Int> {
+        var error: Exception? = null
+        for (rate in listOf(fps, 60, 45, 30).filter { it <= fps }.distinct()) {
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, width * height / 8 * rate)
+                setInteger(MediaFormat.KEY_FRAME_RATE, rate)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            }
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            try {
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                return codec to rate
+            } catch (e: Exception) {
+                codec.release()
+                error = e
+            }
+        }
+        throw error!!
+    }
+
+    private class Sink(private val muxer: MediaMuxer, private val expected: Int) {
+        private var added = 0
+        private val pending = ArrayList<Triple<Int, ByteBuffer, MediaCodec.BufferInfo>>()
+
+        @Synchronized
+        fun add(format: MediaFormat): Int {
+            val track = muxer.addTrack(format)
+            if (++added == expected) {
+                muxer.start()
+                pending.forEach { muxer.writeSampleData(it.first, it.second, it.third) }
+                pending.clear()
+            }
+            return track
+        }
+
+        @Synchronized
+        fun write(track: Int, data: ByteBuffer, info: MediaCodec.BufferInfo) {
+            if (added == expected) return muxer.writeSampleData(track, data, info)
+            val copy = ByteBuffer.allocate(info.size)
+            data.position(info.offset).limit(info.offset + info.size)
+            copy.put(data).flip()
+            val moved = MediaCodec.BufferInfo().apply { set(0, info.size, info.presentationTimeUs, info.flags) }
+            pending.add(Triple(track, copy, moved))
+        }
+    }
+
+    private fun drain(codec: MediaCodec, sink: Sink) {
+        val info = MediaCodec.BufferInfo()
+        var track = -1
+        while (true) {
+            val index = codec.dequeueOutputBuffer(info, 10_000)
+            if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) track = sink.add(codec.outputFormat)
+            if (index < 0) continue
+            if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                sink.write(track, codec.getOutputBuffer(index)!!, info)
+            }
+            codec.releaseOutputBuffer(index, false)
+            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+        }
+    }
+
+    private fun mirror(source: Source): IBinder {
+        val control = Class.forName("android.view.SurfaceControl")
+        val token = control.getMethod("createDisplay", String::class.java, Boolean::class.javaPrimitiveType)
+            .invoke(null, "thor-capture-record", false) as IBinder
+        val int = Int::class.javaPrimitiveType
+        control.getMethod("openTransaction").invoke(null)
+        try {
+            control.getMethod("setDisplaySurface", IBinder::class.java, Surface::class.java)
+                .invoke(null, token, Surface(source.texture))
+            control.getMethod("setDisplayProjection", IBinder::class.java, int, Rect::class.java, Rect::class.java)
+                .invoke(null, token, 0, Rect(0, 0, source.screen.width, source.screen.height), Rect(0, 0, source.area.width(), source.area.height()))
+            control.getMethod("setDisplayLayerStack", IBinder::class.java, int).invoke(null, token, source.screen.layerStack)
+        } finally {
+            control.getMethod("closeTransaction").invoke(null)
+        }
+        return token
+    }
+
+    private class Source(val screen: Screen, val id: Int, val area: Rect, handler: Handler) {
+        val dirty = AtomicBoolean(false)
+        val texture = SurfaceTexture(id).apply {
+            setDefaultBufferSize(area.width(), area.height())
+            setOnFrameAvailableListener({ dirty.set(true) }, handler)
+        }
+        val matrix = FloatArray(16)
+    }
+
+    private class Gl(surface: Surface) {
+        private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        private val window: android.opengl.EGLSurface
+        private val matrixAt: Int
+
+        init {
+            val version = IntArray(2)
+            EGL14.eglInitialize(display, version, 0, version, 1)
+            val configs = arrayOfNulls<android.opengl.EGLConfig>(1)
+            val wanted = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, 0x3142 /* recordable */, 1, EGL14.EGL_NONE,
+            )
+            EGL14.eglChooseConfig(display, wanted, 0, configs, 0, 1, IntArray(1), 0)
+            val context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+            window = EGL14.eglCreateWindowSurface(display, configs[0], surface, intArrayOf(EGL14.EGL_NONE), 0)
+            check(EGL14.eglMakeCurrent(display, window, window, context)) { "egl" }
+
+            val program = GLES20.glCreateProgram()
+            fun shader(type: Int, code: String) = GLES20.glCreateShader(type).also {
+                GLES20.glShaderSource(it, code)
+                GLES20.glCompileShader(it)
+                GLES20.glAttachShader(program, it)
+            }
+            shader(GLES20.GL_VERTEX_SHADER, "attribute vec4 p; attribute vec4 t; uniform mat4 m; varying vec2 v; void main() { gl_Position = p; v = (m * t).xy; }")
+            shader(GLES20.GL_FRAGMENT_SHADER, "#extension GL_OES_EGL_image_external : require\nprecision mediump float; uniform samplerExternalOES s; varying vec2 v; void main() { gl_FragColor = texture2D(s, v); }")
+            GLES20.glLinkProgram(program)
+            GLES20.glUseProgram(program)
+            attribute(program, "p", floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
+            attribute(program, "t", floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f))
+            matrixAt = GLES20.glGetUniformLocation(program, "m")
+        }
+
+        private fun attribute(program: Int, name: String, values: FloatArray) {
+            val buffer = ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            buffer.put(values).position(0)
+            val at = GLES20.glGetAttribLocation(program, name)
+            GLES20.glEnableVertexAttribArray(at)
+            GLES20.glVertexAttribPointer(at, 2, GLES20.GL_FLOAT, false, 0, buffer)
+        }
+
+        fun texture(): Int {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, ids[0])
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            return ids[0]
+        }
+
+        fun draw(sources: List<Source>) {
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            for (source in sources) {
+                source.texture.getTransformMatrix(source.matrix)
+                GLES20.glViewport(source.area.left, source.area.top, source.area.width(), source.area.height())
+                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, source.id)
+                GLES20.glUniformMatrix4fv(matrixAt, 1, false, source.matrix, 0)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            }
+            EGLExt.eglPresentationTimeANDROID(display, window, System.nanoTime())
+            EGL14.eglSwapBuffers(display, window)
+        }
+    }
+
+    private const val SAMPLES = 48_000
+    private const val FRAMES = 1024
+
+    private fun systemContext(): Context = Class.forName("android.app.ActivityThread").let { type ->
+        val main = type.getMethod("systemMain").invoke(null)
+        type.getMethod("getSystemContext").invoke(main) as Context
+    }
+
+    private fun recordAudio(device: AudioRecord?, mic: AudioRecord?, sink: Sink) {
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLES, 2).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, FRAMES * 4)
+        }
+        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        codec.start()
+        val drain = thread { guard { drain(codec, sink) } }
+        device?.startRecording()
+        mic?.startRecording()
+
+        val stereo = ShortArray(FRAMES * 2)
+        val mono = ShortArray(FRAMES)
+        val start = System.nanoTime() / 1000
+        var frames = 0L
+        while (true) {
+            val end = stop.get()
+            val read = if (device != null) device.read(stereo, 0, stereo.size) / 2 else mic!!.read(mono, 0, FRAMES)
+            if (read < 0) error("audio read $read")
+            if (mic != null) {
+                val spoken = if (device == null) read else mic.read(mono, 0, read, AudioRecord.READ_NON_BLOCKING)
+                if (device == null) stereo.fill(0)
+                for (i in 0 until maxOf(spoken, 0)) for (ch in 0..1) {
+                    stereo[i * 2 + ch] = (stereo[i * 2 + ch] + mono[i]).coerceIn(-32768, 32767).toShort()
+                }
+            }
+            val index = codec.dequeueInputBuffer(100_000)
+            if (index < 0) continue
+            val buffer = codec.getInputBuffer(index)!!.order(ByteOrder.nativeOrder())
+            buffer.clear()
+            buffer.asShortBuffer().put(stereo, 0, read * 2)
+            codec.queueInputBuffer(index, 0, read * 4, start + frames * 1_000_000 / SAMPLES, if (end) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+            frames += read
+            if (end) break
+        }
+        device?.stop()
+        mic?.stop()
+        drain.join(4000)
+    }
+
+    private fun microphone(context: Context): AudioRecord = AudioRecord.Builder()
+        .setContext(context)
+        .setAudioSource(MediaRecorder.AudioSource.MIC)
+        .setAudioFormat(audioFormat(AudioFormat.CHANNEL_IN_MONO))
+        .setBufferSizeInBytes(SAMPLES)
+        .build()
+
+    private fun audioFormat(channels: Int) = AudioFormat.Builder()
+        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+        .setSampleRate(SAMPLES)
+        .setChannelMask(channels)
+        .build()
+
+    /** Captures what apps play while it keeps coming out of the speaker (hidden `AudioPolicy` loopback-render). */
+    private fun playbackRecord(context: Context): AudioRecord {
+        val ruleClass = Class.forName("android.media.audiopolicy.AudioMixingRule")
+        val ruleBuilder = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
+        val mixClass = Class.forName("android.media.audiopolicy.AudioMix")
+        val mixBuilder = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
+        val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
+        val policyBuilder = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
+        val int = Int::class.javaPrimitiveType
+
+        val rules = ruleBuilder.getConstructor().newInstance()
+        for (usage in listOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)) {
+            val attributes = AudioAttributes.Builder().setUsage(usage).build()
+            ruleBuilder.getMethod("addRule", AudioAttributes::class.java, int).invoke(rules, attributes, 1)
+        }
+        val mixes = mixBuilder.getConstructor(ruleClass).newInstance(ruleBuilder.getMethod("build").invoke(rules))
+        mixBuilder.getMethod("setFormat", AudioFormat::class.java).invoke(mixes, audioFormat(AudioFormat.CHANNEL_IN_STEREO))
+        mixBuilder.getMethod("setRouteFlags", int).invoke(mixes, 3)
+        val mix = mixBuilder.getMethod("build").invoke(mixes)
+        val policies = policyBuilder.getConstructor(Context::class.java).newInstance(context)
+        policyBuilder.getMethod("addMix", mixClass).invoke(policies, mix)
+        val policy = policyBuilder.getMethod("build").invoke(policies)
+        val status = AudioManager::class.java.getDeclaredMethod("registerAudioPolicyStatic", policyClass)
+            .apply { isAccessible = true }.invoke(null, policy) as Int
+        check(status == 0) { "audio policy $status" }
+        return policyClass.getMethod("createAudioRecordSink", mixClass).invoke(policy, mix) as AudioRecord
+    }
+}
