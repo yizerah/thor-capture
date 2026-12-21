@@ -189,7 +189,7 @@ object Recorder {
 
         val control = Class.forName("android.view.SurfaceControl")
         guard { displays.unregisterDisplayListener(listener) }
-        guard { tokens.forEach { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, it) } }
+        tokens.forEach { token -> guard { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, token) } }
         guard { video.signalEndOfInputStream() }
         videoDrain.join(8000)
         audioJob?.join(8000)
