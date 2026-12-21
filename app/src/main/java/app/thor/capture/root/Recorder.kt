@@ -133,6 +133,7 @@ object Recorder {
 
         // a turned screen keeps its place in the picture and shows turned
         fun follow(index: Int) = guard {
+            if (stop.get()) return@guard
             val source = sources[index]
             val now = Screen(source.screen.id)
             if (now.rotation != source.rotation) {
@@ -200,22 +201,25 @@ object Recorder {
 
     /** A failure ends the recording, keeping what was recorded so far. */
     private fun guard(block: () -> Unit) {
-        runCatching(block).onFailure {
-            reason = (it.cause ?: it).toString().replace('\n', ' ')
-            stop.set(true)
-        }
+        runCatching(block).onFailure { fail((it.cause ?: it).toString().replace('\n', ' ')) }
+    }
+
+    /** Several threads can fail at once: the first cause is the one reported. */
+    @Synchronized
+    private fun fail(cause: String) {
+        if (reason.isEmpty()) reason = cause
+        stop.set(true)
     }
 
     private fun check(screens: List<Screen>, output: FileDescriptor) {
         val now = screens.map { Screen(it.id) }
         val free = Os.fstatvfs(output).let { it.f_bavail * it.f_bsize }
-        reason = when {
+        fail(when {
             now.any { !it.on } -> "screen_off"
             now.zip(screens).any { (a, b) -> a.longSide != b.longSide || a.shortSide != b.shortSide } -> "resized"
             free < 64L shl 20 -> "storage"
             else -> return
-        }
-        stop.set(true)
+        })
     }
 
     private fun videoEncoder(width: Int, height: Int, fps: Int): Pair<MediaCodec, Int> {
