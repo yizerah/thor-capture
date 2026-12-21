@@ -91,18 +91,23 @@ class Capture(private val service: CaptureService) {
     private fun ignored(pkg: String) = pkg == service.packageName || pkg == "android" || pkg == "com.android.systemui" ||
         pkg.startsWith("com.odin.gameassistant") || pkg.startsWith("com.odin.dualscreen.assistant") || "permissioncontroller" in pkg
 
-    /** Reads the apps on [ids] now and asks once, in the background, which game each runs. */
+    /** Starts reading the apps on [ids] now, in the background, then asks once which game each runs. */
     private fun tag(ids: List<Int>, fps: Int? = null): () -> String? {
         if (!Prefs.flag("capture_info", true)) return { null }
-        val apps = apps()
-        val top = apps[Display.DEFAULT_DISPLAY].takeIf { Display.DEFAULT_DISPLAY in ids }
-        val low = bottom()?.let { id -> apps[id].takeIf { id in ids } }
-        val games = FutureTask(Callable { games(listOfNotNull(top, low).distinct()) })
-        thread { games.run() }
+        val read = FutureTask(Callable {
+            val apps = apps()
+            val top = apps[Display.DEFAULT_DISPLAY].takeIf { Display.DEFAULT_DISPLAY in ids }
+            val low = bottom()?.let { id -> apps[id].takeIf { id in ids } }
+            top to low
+        })
+        val games = FutureTask(Callable { games(read.get().toList().filterNotNull().distinct()) })
+        thread { read.run(); games.run() }
         return {
-            val found = runCatching { games.get(4, TimeUnit.SECONDS) }.getOrDefault(emptyMap())
-            fun shown(pkg: String?) = pkg?.let { CaptureTag.Shown(it, found[it]) }
-            CaptureTag.json(shown(top), shown(low), fps)
+            runCatching { read.get(4, TimeUnit.SECONDS) }.getOrNull()?.let { (top, low) ->
+                val found = runCatching { games.get(4, TimeUnit.SECONDS) }.getOrDefault(emptyMap())
+                fun shown(pkg: String?) = pkg?.let { CaptureTag.Shown(it, found[it]) }
+                CaptureTag.json(shown(top), shown(low), fps)
+            }
         }
     }
 
