@@ -64,7 +64,8 @@ object Recorder {
             record(output, displays.split(',').map { it.toInt() }, audio, fps.toInt(), size.toInt())
             report("SAVED $reason".trim())
         } catch (t: Throwable) {
-            report("ERR ${t.cause ?: t}")
+            val last = (t.cause ?: t).toString().replace('\n', ' ')
+            report("ERR ${if (reason.isEmpty()) last else "$reason: $last"}")
             code = 1
         }
         Runtime.getRuntime().halt(code)
@@ -187,11 +188,9 @@ object Recorder {
         }
 
         val control = Class.forName("android.view.SurfaceControl")
-        guard {
-            displays.unregisterDisplayListener(listener)
-            tokens.forEach { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, it) }
-            video.signalEndOfInputStream()
-        }
+        guard { displays.unregisterDisplayListener(listener) }
+        guard { tokens.forEach { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, it) } }
+        guard { video.signalEndOfInputStream() }
         videoDrain.join(8000)
         audioJob?.join(8000)
         sink.finish()
