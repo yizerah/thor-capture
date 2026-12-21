@@ -20,6 +20,7 @@ object GameTool {
     private const val PEANUTS = "dev.nxnative.android.peanuts"
     private const val GAMENATIVE = "app.gamenative"
     private const val DROIDDECK = "com.droiddeck.launcher"
+    private const val EMULATION_THREAD = "NativeEmulation"
     private const val MB = 1L shl 20
 
     private val titleId = Regex("[0-9A-Fa-f]{16}")
@@ -241,7 +242,7 @@ object GameTool {
         val paths = openPaths(pids)
         val open = paths.filter { extension.containsMatchIn(it) }.map { fileGame(it) }.distinctBy { it.id }
         val name = runCatching { cocoonName(pkg, pids) }.getOrNull()
-        val chosen = runCatching { launchedGame(pkg, paths) }.getOrNull()
+        val chosen = runCatching { launchedGame(pkg, pids, paths) }.getOrNull()
             ?: open.singleOrNull()
             ?: runCatching { recentGame(pkg) }.getOrNull()
                 ?.takeIf { recent -> open.isEmpty() || open.any { it.id == recent.id } }
@@ -252,10 +253,18 @@ object GameTool {
         return if (name != null && sharedWords(name, chosen.title) > 0) Game(chosen.id, clean(name)) else chosen
     }
 
-    /** The game Eden launched last, when its file is one of the open [paths]. */
-    private fun launchedGame(pkg: String, paths: List<String>): Game? {
+    /** The game Eden launched last, while a game runs and when its file is one of the open [paths]. */
+    private fun launchedGame(pkg: String, pids: List<Int>, paths: List<String>): Game? {
         val json = read("/storage/emulated/0/Android/data/$pkg/files/cache/launched.json", MB) ?: return null
+        if (!emulating(pids)) return null
         return latestTitle(json)?.let { pathOfTitle(paths, it) }?.let { fileGame(it) }
+    }
+
+    /** Eden keeps its process, open files and launch record after a game ends; only a running game has this thread. */
+    private fun emulating(pids: List<Int>): Boolean = pids.any { pid ->
+        File("/proc/$pid/task").list().orEmpty().any { tid ->
+            runCatching { File("/proc/$pid/task/$tid/comm").readText().trim() }.getOrNull() == EMULATION_THREAD
+        }
     }
 
     private fun openPaths(pids: List<Int>): List<String> {
