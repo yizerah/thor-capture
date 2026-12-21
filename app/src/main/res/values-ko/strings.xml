@@ -66,7 +66,7 @@
     <string name="guide_access">아래 버튼이나 안드로이드 설정 → 접근성에서 Thor Capture 접근성 서비스를 켜 주세요.</string>
     <string name="guide_root">AYN 스크립트 서비스를 찾을 수 없어요. 녹화와 게임 이름 저장에는 Force SELinux를 끈 AYN Thor가 필요해요.</string>
     <string name="not_thor_title">AYN Thor가 아니에요</string>
-    <string name="not_thor_body">이 앱은 AYN Thor용이에요. 이 기기에서는 아래 기능이 되지 않아요.\n- **녹화**\n- **파일에 앱·게임 이름 저장**</string>
+    <string name="not_thor_body">안내: 아직은 AYN Thor만 지원해요. 다른 기기에서는 아래 기능이 제대로 작동하지 않을 수 있어요.\n- **녹화**\n- **파일에 앱·게임 이름 저장**</string>
     <string name="open_accessibility">접근성 설정 열기</string>
     <string name="language">언어</string>
     <string name="save_folder">저장 폴더</string>
