@@ -24,6 +24,7 @@ import android.os.Looper
 import android.os.Process
 import android.provider.MediaStore
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityWindowInfo
 import app.thor.capture.core.CaptureTag
@@ -326,6 +327,7 @@ class Capture(private val service: CaptureService) {
             // the recorder may still be finishing its file, and after a boot the media storage may not be there yet
             var retries = 0
             while (!publishFinished() && ++retries <= RETRIES) Thread.sleep(RETRY_WAIT)
+            if (retries > RETRIES) Log.w("Capture", "recordings still unpublished after $RETRIES retries")
         }
     }
 
