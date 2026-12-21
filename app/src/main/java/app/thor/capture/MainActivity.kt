@@ -5,6 +5,7 @@ import android.app.LocaleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
@@ -110,7 +111,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Root.init(this)
         Prefs.init(this)
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        if (savedInstanceState == null && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        }
         setContent { CaptureTheme { Page() } }
     }
 
