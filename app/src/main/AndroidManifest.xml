@@ -5,7 +5,7 @@
 
     <application
         android:icon="@drawable/ic_launcher"
-        android:label="thor-capture"
+        android:label="Thor Capture"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
@@ -22,7 +22,7 @@
         <service
             android:name=".CaptureService"
             android:exported="true"
-            android:label="thor-capture"
+            android:label="Thor Capture"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

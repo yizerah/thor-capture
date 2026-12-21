@@ -63,7 +63,7 @@
     <string name="settings">설정</string>
     <string name="close">닫기</string>
     <string name="help">도움말</string>
-    <string name="guide_access">아래 버튼이나 안드로이드 설정 → 접근성에서 thor-capture 접근성 서비스를 켜 주세요.</string>
+    <string name="guide_access">아래 버튼이나 안드로이드 설정 → 접근성에서 Thor Capture 접근성 서비스를 켜 주세요.</string>
     <string name="guide_root">AYN 스크립트 서비스를 찾을 수 없어요. 녹화와 게임 이름 저장에는 Force SELinux를 끈 AYN Thor가 필요해요.</string>
     <string name="open_accessibility">접근성 설정 열기</string>
     <string name="language">언어</string>

@@ -16,7 +16,7 @@
 
     <string name="status_service_on">In service</string>
     <string name="status_enable">Turn on</string>
-    <string name="status_other_tool">Another tool is handling Home and Back, so thor-capture leaves those two to it. Unassign its capture combos to avoid capturing twice.</string>
+    <string name="status_other_tool">Another tool is handling Home and Back, so Thor Capture leaves those two to it. Unassign its capture combos to avoid capturing twice.</string>
 
     <string name="combo_none">Not set</string>
     <string name="combo_clear">Clear</string>
@@ -64,7 +64,7 @@
     <string name="close">Close</string>
     <string name="title" translatable="false">thor capture</string>
     <string name="help">Help</string>
-    <string name="guide_access">Turn on the thor-capture accessibility service with the button below or in Android Settings → Accessibility.</string>
+    <string name="guide_access">Turn on the Thor Capture accessibility service with the button below or in Android Settings → Accessibility.</string>
     <string name="guide_root">AYN script service not found: recording and game names need an AYN Thor with Force SELinux off.</string>
     <string name="open_accessibility">Open accessibility settings</string>
     <string name="language">Language</string>
