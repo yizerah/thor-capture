@@ -321,26 +321,28 @@ class Capture(private val service: CaptureService) {
         }
     }
 
-    /** False when a pending recording cannot be published yet. */
+    /** False when a pending recording cannot be published yet, or the media storage cannot be read yet. */
     private fun publishFinished(): Boolean {
         var all = true
         val query = Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY) }
         val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.VOLUME_NAME)
-        service.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns, query, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                // a row on an SD card can only be updated through its own volume
-                val uri = Uri.withAppendedPath(MediaStore.Video.Media.getContentUri(cursor.getString(1)), cursor.getString(0))
-                // only a finalized file has a duration; anything else is left to expire
-                val published = runCatching {
-                    MediaMetadataRetriever().use {
-                        it.setDataSource(service, uri)
-                        it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) != null
-                    }.also { playable -> if (playable) publish(uri) }
-                }.getOrDefault(false)
-                if (!published) all = false
+        val listed = runCatching {
+            service.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, columns, query, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    // a row on an SD card can only be updated through its own volume
+                    val uri = Uri.withAppendedPath(MediaStore.Video.Media.getContentUri(cursor.getString(1)), cursor.getString(0))
+                    // only a finalized file has a duration; anything else is left to expire
+                    val published = runCatching {
+                        MediaMetadataRetriever().use {
+                            it.setDataSource(service, uri)
+                            it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) != null
+                        }.also { playable -> if (playable) publish(uri) }
+                    }.getOrDefault(false)
+                    if (!published) all = false
+                }
             }
         }
-        return all
+        return all && listed.isSuccess
     }
 
     private fun notifications(): NotificationManager = service.getSystemService(NotificationManager::class.java).also {
