@@ -286,7 +286,7 @@ class Capture(private val service: CaptureService) {
                         tag = tag(ids, fps)
                         line = replies.readLine() ?: error("recorder ended")
                     }
-                    if (!line.startsWith("SAVED")) error(line.removePrefix("ERR "))
+                    if (!line.startsWith("SAVED")) error(words(line.removePrefix("ERR ")))
                     runCatching {
                         tag()?.let { json -> service.contentResolver.openOutputStream(uri, "wa")!!.use { it.write(CaptureTag.mp4Box(json)) } }
                     }
@@ -306,11 +306,16 @@ class Capture(private val service: CaptureService) {
         }
     }
 
-    private fun words(reason: String) = when (reason) {
-        "screen_off" -> service.getString(R.string.reason_screen_off)
-        "resized" -> service.getString(R.string.reason_resized)
-        "storage" -> service.getString(R.string.reason_storage)
-        else -> reason
+    /** A stop reason in words; a reason followed by ": cause" keeps its cause. */
+    private fun words(reason: String): String {
+        val key = reason.substringBefore(": ")
+        val known = when (key) {
+            "screen_off" -> service.getString(R.string.reason_screen_off)
+            "resized" -> service.getString(R.string.reason_resized)
+            "storage" -> service.getString(R.string.reason_storage)
+            else -> return reason
+        }
+        return known + reason.removePrefix(key)
     }
 
     private fun restoreTouches() {

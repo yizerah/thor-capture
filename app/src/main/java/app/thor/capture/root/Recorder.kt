@@ -33,6 +33,16 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
+/** The rotation (0 or 1) at which a screen of this size, at [rotation], is wider than tall. */
+internal fun landscapeRotation(rotation: Int, width: Int, height: Int) = if ((rotation % 2 == 0) == (width < height)) 1 else 0
+
+/** The quarter turns a screen at [rotation] is away from its [landscape] rotation. */
+internal fun quarterTurns(rotation: Int, landscape: Int) = (rotation - landscape + 4) % 4
+
+/** Whether two sizes are the same screen, held either way. */
+internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
+    maxOf(aWidth, aHeight) == maxOf(bWidth, bHeight) && minOf(aWidth, aHeight) == minOf(bWidth, bHeight)
+
 /**
  * Root screen recorder: mirrors one or both screens, stacks them, and writes an MP4.
  *
@@ -101,7 +111,7 @@ object Recorder {
         val shortSide = minOf(width, height)
 
         /** The rotation at which the screen is wider than tall: the picture is always laid out in that frame, however the screen is held. */
-        val landscape = if ((rotation % 2 == 0) == (width < height)) 1 else 0
+        val landscape = landscapeRotation(rotation, width, height)
     }
 
     private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int) {
@@ -189,7 +199,7 @@ object Recorder {
 
         val control = Class.forName("android.view.SurfaceControl")
         guard { displays.unregisterDisplayListener(listener) }
-        guard { tokens.forEach { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, it) } }
+        tokens.forEach { token -> guard { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, token) } }
         guard { video.signalEndOfInputStream() }
         videoDrain.join(8000)
         audioJob?.join(8000)
@@ -215,7 +225,7 @@ object Recorder {
         val free = Os.fstatvfs(output).let { it.f_bavail * it.f_bsize }
         fail(when {
             now.any { !it.on } -> "screen_off"
-            now.zip(screens).any { (a, b) -> a.longSide != b.longSide || a.shortSide != b.shortSide } -> "resized"
+            now.zip(screens).any { (a, b) -> !sameShape(a.width, a.height, b.width, b.height) } -> "resized"
             free < 64L shl 20 -> "storage"
             else -> return
         })
@@ -317,7 +327,7 @@ object Recorder {
 
     /** Copies the screen as it is [now] into its area, turned by the quarter turns the screen is away from landscape (the area is given in the turned frame). */
     private fun project(control: Class<*>, token: IBinder, source: Source, now: Screen) {
-        val turns = (now.rotation - source.screen.landscape + 4) % 4
+        val turns = quarterTurns(now.rotation, source.screen.landscape)
         val sideways = turns % 2 == 1
         val area = Rect(0, 0, if (sideways) source.area.height() else source.area.width(), if (sideways) source.area.width() else source.area.height())
         control.getMethod("setDisplayProjection", IBinder::class.java, Int::class.javaPrimitiveType, Rect::class.java, Rect::class.java)
