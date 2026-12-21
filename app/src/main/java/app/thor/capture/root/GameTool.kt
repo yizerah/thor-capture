@@ -223,7 +223,7 @@ object GameTool {
 
     private fun droidDeck(pids: List<Int>): Game? {
         val launches = pids.mapNotNull { pid -> steamAppId(cmdline(pid))?.let { pid to it } }
-        val id = launches.firstOrNull()?.second ?: return null
+        val id = launches.map { it.second }.distinct().singleOrNull() ?: return null
         val libraries = launches.filter { it.second == id }.mapNotNull { (pid, _) ->
             runCatching { File(Os.readlink("/proc/$pid/cwd")).parentFile?.parentFile?.path }.getOrNull()
         } + "/data/data/$DROIDDECK/files/linuxfs/root/.local/share/Steam/steamapps"
