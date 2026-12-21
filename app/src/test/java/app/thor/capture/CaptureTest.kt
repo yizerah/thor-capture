@@ -90,6 +90,10 @@ class CaptureTest {
         assertNull(GameTool.pathOfTitle(listOf(other, update), "01009BF0072D4000"))
         assertNull(GameTool.pathOfTitle(listOf(base, base.replace("v0", "v1")), "01009BF0072D4000"))
         assertEquals("Captain Toad Treasure Tracker", GameTool.fileGame(base).title)
+        val unknown = "/storage/x/Captain Toad Treasure Tracker [01009BF0072D4000].xyz"
+        assertEquals(unknown, GameTool.pathOfTitle(listOf(other, unknown), "01009BF0072D4000"))
+        assertEquals("Captain Toad Treasure Tracker", GameTool.fileGame(unknown).title)
+        assertNull(GameTool.pathOfTitle(listOf("/storage/x/01009BF0072D4000/readme.txt"), "01009BF0072D4000"))
     }
 
     @Test fun steamLaunchNamesTheRunningGame() {

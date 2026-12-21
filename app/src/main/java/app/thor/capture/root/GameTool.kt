@@ -82,7 +82,7 @@ object GameTool {
     }
 
     fun fileGame(path: String): Game {
-        val base = path.substringAfterLast('/').replace(extension, "").trim()
+        val base = path.substringAfterLast('/').replace(Regex("\\.[A-Za-z0-9]{1,5}$"), "").trim()
         return Game(idOf(base), clean(tidy(base)))
     }
 
@@ -102,9 +102,9 @@ object GameTool {
             .maxByOrNull { root.optJSONObject(it)?.optLong("timestamp") ?: root.optLong(it) }
     }
 
-    /** The only open game file whose name holds [title]'s ID. */
+    /** The only open file whose name holds [title]'s ID. */
     fun pathOfTitle(paths: List<String>, title: String): String? =
-        paths.singleOrNull { it.contains(title, ignoreCase = true) }
+        paths.singleOrNull { it.substringAfterLast('/').contains(title, ignoreCase = true) }
 
     fun steamAppId(cmdline: String): String? =
         Regex("SteamLaunch AppId=(\\d+)").find(cmdline.replace('\u0000', ' '))?.groupValues?.get(1)
@@ -239,7 +239,7 @@ object GameTool {
 
     private fun emulator(pkg: String, pids: List<Int>): Game? {
         val paths = openPaths(pids)
-        val open = paths.map { fileGame(it) }.distinctBy { it.id }
+        val open = paths.filter { extension.containsMatchIn(it) }.map { fileGame(it) }.distinctBy { it.id }
         val name = runCatching { cocoonName(pkg, pids) }.getOrNull()
         val chosen = runCatching { launchedGame(pkg, paths) }.getOrNull()
             ?: open.singleOrNull()
@@ -265,8 +265,7 @@ object GameTool {
                 runCatching { Os.readlink("/proc/$pid/fd/$fd") }.getOrNull()
             }
         }.filter { path ->
-            storage.any { path.startsWith(it) } && "/Android/data/" !in path && "/Android/obb/" !in path &&
-                extension.containsMatchIn(path)
+            storage.any { path.startsWith(it) } && "/Android/data/" !in path && "/Android/obb/" !in path
         }.distinct()
     }
 
