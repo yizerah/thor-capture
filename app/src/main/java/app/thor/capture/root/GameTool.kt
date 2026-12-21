@@ -13,7 +13,9 @@ import java.io.OutputStream
 import java.net.URLDecoder
 import java.text.Normalizer
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.zip.CRC32
+import kotlin.concurrent.thread
 
 /** Run as root with app_process: prints which game each of the given packages is running. */
 object GameTool {
@@ -21,6 +23,7 @@ object GameTool {
     private const val GAMENATIVE = "app.gamenative"
     private const val DROIDDECK = "com.droiddeck.launcher"
     private const val EMULATION_THREAD = "NativeEmulation"
+    private const val WAIT = 8_000L
     private const val MB = 1L shl 20
 
     private val titleId = Regex("[0-9A-Fa-f]{16}")
@@ -42,12 +45,20 @@ object GameTool {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        val fields = args.flatMap { pkg ->
-            runCatching { gameOf(pkg)?.let { listOf(pkg, it.id, it.title) } }.getOrNull().orEmpty()
-        }
-        println("OK\t" + fields.joinToString("\t"))
+        println("OK\t" + answer(args.toList(), WAIT, ::gameOf).joinToString("\t"))
         System.out.flush()
         Runtime.getRuntime().halt(0)
+    }
+
+    /** `pkg, id, title` of each game found within [waitMs]. A package whose lookup hangs on a /proc read is left out. */
+    fun answer(pkgs: List<String>, waitMs: Long, find: (String) -> Game?): List<String> {
+        val fields = CopyOnWriteArrayList<String>()
+        val workers = pkgs.map { pkg ->
+            thread(isDaemon = true) { runCatching { find(pkg)?.let { fields.addAll(listOf(pkg, it.id, it.title)) } } }
+        }
+        val end = System.currentTimeMillis() + waitMs
+        workers.forEach { it.join(maxOf(1, end - System.currentTimeMillis())) }
+        return fields.toList()
     }
 
     fun idOf(s: String): String {

@@ -106,6 +106,21 @@ class CaptureTest {
         assertNull(GameTool.manifestName("\"AppState\"\n{\n\t\"name\"\t\t\"\"\n}"))
     }
 
+    @Test fun aHungLookupDoesNotHoldBackTheOthers() {
+        val find = { pkg: String ->
+            when (pkg) {
+                "stuck" -> { Thread.sleep(60_000); null }
+                "none" -> null
+                else -> Game("id-$pkg", "Title $pkg")
+            }
+        }
+        val begin = System.currentTimeMillis()
+        val fields = GameTool.answer(listOf("a", "stuck", "none", "b"), 500, find)
+        assertTrue(System.currentTimeMillis() - begin < 5_000)
+        assertEquals(setOf("a", "id-a", "Title a", "b", "id-b", "Title b"), fields.toSet())
+        assertEquals(6, fields.size)
+    }
+
     @Test fun fastRatesNeedA120HzTopScreen() {
         assertEquals(120, frameRate(120, Target.TOP, 120f))
         assertEquals(60, frameRate(120, Target.TOP, 60f))
