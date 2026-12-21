@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.media.MediaMetadataRetriever
@@ -26,6 +27,7 @@ import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
+import android.view.Surface
 import android.view.accessibility.AccessibilityWindowInfo
 import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.Prefs
@@ -33,6 +35,7 @@ import app.thor.capture.core.Root
 import app.thor.capture.core.SaveFolder
 import app.thor.capture.root.GameTool
 import app.thor.capture.root.Recorder
+import app.thor.capture.root.upsideDown
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -162,7 +165,10 @@ class Capture(private val service: CaptureService) {
                 service.takeScreenshot(ids[index], service.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                         result.hardwareBuffer.use { buffer ->
-                            Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)?.let(shots::add)
+                            Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)?.let {
+                                val rotation = displays.getDisplay(ids[index])?.rotation ?: Surface.ROTATION_0
+                                shots.add(if (upsideDown(rotation, it.width, it.height)) it.turnedHalfway() else it)
+                            }
                         }
                         // takeScreenshot is rate limited
                         if (index + 1 < ids.size) main.postDelayed({ take(index + 1) }, 380) else take(index + 1)
@@ -177,6 +183,8 @@ class Capture(private val service: CaptureService) {
             take(0)
         }, wait)
     }
+
+    private fun Bitmap.turnedHalfway() = Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(180f) }, false)
 
     private fun save(shots: List<Bitmap>, screens: Int, target: Target, tag: String?) {
         val saved = runCatching {

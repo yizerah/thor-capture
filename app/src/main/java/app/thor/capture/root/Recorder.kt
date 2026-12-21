@@ -39,6 +39,10 @@ internal fun landscapeRotation(rotation: Int, width: Int, height: Int) = if ((ro
 /** The quarter turns a screen at [rotation] is away from its [landscape] rotation. */
 internal fun quarterTurns(rotation: Int, landscape: Int) = (rotation - landscape + 4) % 4
 
+/** Whether a screen of this size at [rotation] is wide but held the other way round from its landscape rotation. */
+internal fun upsideDown(rotation: Int, width: Int, height: Int) =
+    quarterTurns(rotation, landscapeRotation(rotation, width, height)) == 2
+
 /** Whether two sizes are the same screen, held either way. */
 internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
     maxOf(aWidth, aHeight) == maxOf(bWidth, bHeight) && minOf(aWidth, aHeight) == minOf(bWidth, bHeight)

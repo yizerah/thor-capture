@@ -3,6 +3,7 @@ package app.thor.capture
 import app.thor.capture.root.landscapeRotation
 import app.thor.capture.root.quarterTurns
 import app.thor.capture.root.sameShape
+import app.thor.capture.root.upsideDown
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,6 +28,10 @@ class RecorderTest {
 
     @Test fun aPortraitPanelIsTurnedByItsDistanceFromLandscape() {
         assertEquals(listOf(3, 0, 1, 2), (0..3).map { quarterTurns(it, 1) })
+    }
+
+    @Test fun onlyAWideScreenHeldTheOtherWayRoundIsUpsideDown() {
+        assertEquals(listOf(false, false, false, true), listOf(0 to tall, 1 to wide, 2 to tall, 3 to wide).map { (rotation, size) -> upsideDown(rotation, size.first, size.second) })
     }
 
     @Test fun aScreenTurnedOnItsSideIsStillTheSameSize() {
