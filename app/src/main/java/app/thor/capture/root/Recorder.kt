@@ -48,7 +48,7 @@ internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
  *
  * `<socket> <appUid> <displays> <audio> <fps> <size>`: the app passes the output file descriptor with a
  * `GO` line and ends the recording with `STOP` (or by going away); replies are `STARTED <fps>` (the rate the
- * encoder took), `SAVED [reason]`, `ERR reason`. A failure while recording still finishes the file: `SAVED` with the failure as its reason.
+ * encoder took), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
  */
 object Recorder {
     private val stop = AtomicBoolean(false)
@@ -110,7 +110,7 @@ object Recorder {
         val longSide = maxOf(width, height)
         val shortSide = minOf(width, height)
 
-        /** The rotation at which the screen is wider than tall: the picture is always laid out in that frame, however the screen is held. */
+        /** The rotation (0 or 1) at which this screen is wider than tall; the picture is laid out in that frame. */
         val landscape = landscapeRotation(rotation, width, height)
     }
 
@@ -325,7 +325,7 @@ object Recorder {
         }
     }
 
-    /** Copies the screen as it is [now] into its area, turned by the quarter turns the screen is away from landscape (the area is given in the turned frame). */
+    /** Copies the screen as it is [now] into its area of the picture, turned by the quarter turns it is away from landscape. */
     private fun project(control: Class<*>, token: IBinder, source: Source, now: Screen) {
         val turns = quarterTurns(now.rotation, source.screen.landscape)
         val sideways = turns % 2 == 1

@@ -23,10 +23,10 @@ object GameTool {
     private const val GAMENATIVE = "app.gamenative"
     private const val DROIDDECK = "com.droiddeck.launcher"
     private const val EMULATION_THREAD = "NativeEmulation"
-    /** How long the app waits for a screenshot's tag. */
+    /** How long, in ms, the app waits for the tag of a screenshot or recording. */
     const val DEADLINE = 4_000L
 
-    /** Leaves the app 2 s of [DEADLINE] to start this tool and read its apps, so a hung lookup still gets the others in. */
+    /** How long, in ms, the tool waits for its lookups. Part of [DEADLINE] is left for the app to read its apps and start the tool; a lookup still running by then is left out. */
     const val WAIT = DEADLINE - 2_000L
     private const val MB = 1L shl 20
 
@@ -111,7 +111,7 @@ object GameTool {
         return Game(idOf(title), clean(values["name"].orEmpty().ifEmpty { title }))
     }
 
-    /** The title Eden launched last, from its `launched.json` (title ID -> `{timestamp, launch_count}`). */
+    /** The title Eden launched last, from its `launched.json`: the title ID with the latest timestamp (an object's `timestamp`, or a bare number). */
     fun latestTitle(json: String): String? {
         val root = JSONObject(json)
         return root.keys().asSequence().filter { it.matches(titleId) }
@@ -268,7 +268,7 @@ object GameTool {
         return if (name != null && sharedWords(name, chosen.title) > 0) Game(chosen.id, clean(name)) else chosen
     }
 
-    /** The game Eden launched last, while a game runs and when its file is one of the open [paths]. */
+    /** The game [pkg] launched last, if a game is running now and its file is among the open [paths]. */
     private fun launchedGame(pkg: String, pids: List<Int>, paths: List<String>): Game? {
         val json = read("/storage/emulated/0/Android/data/$pkg/files/cache/launched.json", MB) ?: return null
         if (!emulating(pids)) return null
