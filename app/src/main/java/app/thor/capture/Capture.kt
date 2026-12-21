@@ -29,10 +29,12 @@ import android.util.Log
 import android.view.Display
 import android.view.Surface
 import android.view.accessibility.AccessibilityWindowInfo
+import app.thor.capture.core.Box
 import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.Prefs
 import app.thor.capture.core.Root
 import app.thor.capture.core.SaveFolder
+import app.thor.capture.core.stack
 import app.thor.capture.root.GameTool
 import app.thor.capture.root.Recorder
 import app.thor.capture.root.upsideDown
@@ -98,8 +100,8 @@ class Capture(private val service: CaptureService) {
     private fun ignored(pkg: String) = pkg == service.packageName || pkg == "android" || pkg == "com.android.systemui" ||
         pkg.startsWith("com.odin.gameassistant") || pkg.startsWith("com.odin.dualscreen.assistant") || "permissioncontroller" in pkg
 
-    /** Starts reading the apps on [ids] in the background, then asks once which game each runs. The returned function waits at most [GameTool.DEADLINE] in all; null if capture info is off or the apps could not be read. */
-    private fun tag(ids: List<Int>, fps: Int? = null): () -> String? {
+    /** Starts reading the apps on [ids] in the background, then asks once which game each runs. The returned function, given where the screens sit in the file, waits at most [GameTool.DEADLINE] in all; null if capture info is off or the apps could not be read. */
+    private fun tag(ids: List<Int>, fps: Int? = null): (List<Box>) -> String? {
         if (!Prefs.flag("capture_info", true)) return { null }
         val read = FutureTask(Callable {
             val apps = apps()
@@ -109,13 +111,13 @@ class Capture(private val service: CaptureService) {
         })
         val games = FutureTask(Callable { games(read.get().toList().filterNotNull().distinct()) })
         thread { read.run(); games.run() }
-        return {
+        return { places ->
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(GameTool.DEADLINE)
             runCatching { read.get(GameTool.DEADLINE, TimeUnit.MILLISECONDS) }.getOrNull()?.let { (top, low) ->
                 val left = (deadline - System.nanoTime()).coerceAtLeast(0)
                 val found = runCatching { games.get(left, TimeUnit.NANOSECONDS) }.getOrDefault(emptyMap())
                 fun shown(pkg: String?) = pkg?.let { CaptureTag.Shown(it, found[it]) }
-                CaptureTag.json(shown(top), shown(low), fps)
+                CaptureTag.json(shown(top), shown(low), fps, places.takeIf { it.size == 2 })
             }
         }
     }
@@ -159,7 +161,7 @@ class Capture(private val service: CaptureService) {
             fun take(index: Int) {
                 if (index == ids.size) {
                     ids.forEach(service.overlays::flash)
-                    thread { save(shots, ids.size, taken, tag()) }
+                    thread { save(shots, ids.size, taken, tag) }
                     return
                 }
                 service.takeScreenshot(ids[index], service.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
@@ -186,24 +188,21 @@ class Capture(private val service: CaptureService) {
 
     private fun Bitmap.turnedHalfway() = Bitmap.createBitmap(this, 0, 0, width, height, Matrix().apply { postRotate(180f) }, false)
 
-    private fun save(shots: List<Bitmap>, screens: Int, target: Target, tag: String?) {
+    private fun save(shots: List<Bitmap>, screens: Int, target: Target, tag: (List<Box>) -> String?) {
         val saved = runCatching {
             check(shots.size == screens)
-            val width = shots.maxOf { it.width }
-            val image = Bitmap.createBitmap(width, shots.sumOf { it.height }, Bitmap.Config.ARGB_8888)
+            val places = stack(shots.map { it.width to it.height })
+            val image = Bitmap.createBitmap(places.maxOf { it.width }, places.last().bottom, Bitmap.Config.ARGB_8888)
             Canvas(image).apply {
                 drawColor(Color.BLACK)
-                var top = 0f
-                for (shot in shots) {
-                    drawBitmap(shot, (width - shot.width) / 2f, top, null)
-                    top += shot.height
-                }
+                shots.zip(places) { shot, at -> drawBitmap(shot, at.left.toFloat(), at.top.toFloat(), null) }
             }
             val size = Prefs.text("shot_size", "0").toIntOrNull() ?: 0
             val scale = if (size == 0) 1f else size / shots.minOf { minOf(it.width, it.height) }.toFloat()
             val sized = if (scale >= 1f) image else {
                 Bitmap.createScaledBitmap(image, (image.width * scale).roundToInt(), (image.height * scale).roundToInt(), true)
             }
+            val record = tag(places.map { it.scaled(sized.width.toDouble() / image.width, sized.height.toDouble() / image.height) })
             val png = ByteArrayOutputStream().also { check(sized.compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
             val folder = SaveFolder.SHOT.picked
             val uri = row(
@@ -211,7 +210,7 @@ class Capture(private val service: CaptureService) {
                 SaveFolder.path(folder),
             )!!
             runCatching {
-                service.contentResolver.openOutputStream(uri)!!.use { it.write(if (tag == null) png else CaptureTag.png(png, tag)) }
+                service.contentResolver.openOutputStream(uri)!!.use { it.write(if (record == null) png else CaptureTag.png(png, record)) }
                 publish(uri)
             }.onFailure { service.contentResolver.delete(uri, null, null) }.getOrThrow()
         }
@@ -282,9 +281,12 @@ class Capture(private val service: CaptureService) {
                     val replies = link.inputStream.bufferedReader()
                     link.soTimeout = 15_000
                     var line = replies.readLine() ?: error("recorder ended")
-                    var tag: () -> String? = { null }
+                    var tag: (List<Box>) -> String? = { null }
+                    var places = emptyList<Box>()
                     if (line.startsWith("STARTED")) {
-                        val fps = line.removePrefix("STARTED").trim().toIntOrNull()
+                        val started = line.removePrefix("STARTED").trim().split(' ')
+                        val fps = started[0].toIntOrNull()
+                        places = started.drop(1).mapNotNull(Box::parse)
                         link.soTimeout = 0
                         recorder = link
                         notifyRecording()
@@ -296,7 +298,7 @@ class Capture(private val service: CaptureService) {
                     }
                     if (!line.startsWith("SAVED")) error(words(line.removePrefix("ERR ")))
                     runCatching {
-                        tag()?.let { json -> service.contentResolver.openOutputStream(uri, "wa")!!.use { it.write(CaptureTag.mp4Box(json)) } }
+                        tag(places)?.let { json -> service.contentResolver.openOutputStream(uri, "wa")!!.use { it.write(CaptureTag.mp4Box(json)) } }
                     }
                     publish(uri)
                     saved = true

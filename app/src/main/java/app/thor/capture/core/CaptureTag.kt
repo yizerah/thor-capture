@@ -16,13 +16,14 @@ object CaptureTag {
     /** The app on one screen at the moment of capture, and the game it was running. */
     data class Shown(val pkg: String, val game: Game? = null)
 
-    /** [fps]: the rate a recording was encoded for; its average is lower when the screen stood still. */
-    fun json(top: Shown?, bottom: Shown?, fps: Int? = null): String {
+    /** [fps]: the rate a recording was encoded for; its average is lower when the screen stood still. [rects]: where the two screens sit in the file, top screen first. */
+    fun json(top: Shown?, bottom: Shown?, fps: Int? = null, rects: List<Box>? = null): String {
         fun app(s: Shown?) = s?.pkg?.takeIf(Root::isPackage)?.let(::text) ?: "null"
         fun game(s: Shown?) = s?.takeIf { Root.isPackage(it.pkg) }?.game
             ?.let { """{"id":${text(it.id)},"title":${text(it.title)}}""" } ?: "null"
         val rate = fps?.let { ""","fps":$it""" }.orEmpty()
-        return """{"v":1,"top":${app(top)},"bottom":${app(bottom)},"topGame":${game(top)},"bottomGame":${game(bottom)}$rate}"""
+        val places = rects?.joinToString(",", prefix = ""","rects":[""", postfix = "]") { "[${it.text()}]" }.orEmpty()
+        return """{"v":1,"top":${app(top)},"bottom":${app(bottom)},"topGame":${game(top)},"bottomGame":${game(bottom)}$rate$places}"""
     }
 
     private fun text(s: String) = buildString {
