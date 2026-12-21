@@ -106,8 +106,10 @@ class Capture(private val service: CaptureService) {
         val games = FutureTask(Callable { games(read.get().toList().filterNotNull().distinct()) })
         thread { read.run(); games.run() }
         return {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
             runCatching { read.get(4, TimeUnit.SECONDS) }.getOrNull()?.let { (top, low) ->
-                val found = runCatching { games.get(4, TimeUnit.SECONDS) }.getOrDefault(emptyMap())
+                val left = (deadline - System.nanoTime()).coerceAtLeast(0)
+                val found = runCatching { games.get(left, TimeUnit.NANOSECONDS) }.getOrDefault(emptyMap())
                 fun shown(pkg: String?) = pkg?.let { CaptureTag.Shown(it, found[it]) }
                 CaptureTag.json(shown(top), shown(low), fps)
             }
