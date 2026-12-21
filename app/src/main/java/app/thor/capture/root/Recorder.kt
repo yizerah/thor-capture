@@ -193,6 +193,7 @@ object Recorder {
         }
         videoDrain.join(8000)
         audioJob?.join(8000)
+        sink.finish()
         muxer.stop()
         muxer.release()
     }
@@ -240,22 +241,32 @@ object Recorder {
 
     private class Sink(private val muxer: MediaMuxer, private val expected: Int) {
         private var added = 0
+        private var started = false
         private val pending = ArrayList<Triple<Int, ByteBuffer, MediaCodec.BufferInfo>>()
 
         @Synchronized
         fun add(format: MediaFormat): Int {
             val track = muxer.addTrack(format)
-            if (++added == expected) {
-                muxer.start()
-                pending.forEach { muxer.writeSampleData(it.first, it.second, it.third) }
-                pending.clear()
-            }
+            if (++added == expected) start()
             return track
+        }
+
+        /** Starts with the tracks that arrived, when one never did (its source failed before its first output). */
+        @Synchronized
+        fun finish() {
+            if (!started && added > 0) start()
+        }
+
+        private fun start() {
+            muxer.start()
+            started = true
+            pending.forEach { muxer.writeSampleData(it.first, it.second, it.third) }
+            pending.clear()
         }
 
         @Synchronized
         fun write(track: Int, data: ByteBuffer, info: MediaCodec.BufferInfo) {
-            if (added == expected) return muxer.writeSampleData(track, data, info)
+            if (started) return muxer.writeSampleData(track, data, info)
             val copy = ByteBuffer.allocate(info.size)
             data.position(info.offset).limit(info.offset + info.size)
             copy.put(data).flip()
