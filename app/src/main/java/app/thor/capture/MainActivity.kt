@@ -5,6 +5,7 @@ import android.app.LocaleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import android.provider.DocumentsContract
@@ -127,6 +128,8 @@ private fun Page() {
     var root by remember { mutableStateOf<Boolean?>(null) }
     var other by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
+    // saved: turning the screen builds the page again
+    var notThor by rememberSaveable { mutableStateOf(!IS_THOR && !Prefs.flag(NOT_THOR_SEEN, false)) }
     On(Lifecycle.Event.ON_RESUME) { tick++ }
     LaunchedEffect(tick) {
         root = withContext(Dispatchers.IO) { Root.available() }
@@ -160,6 +163,11 @@ private fun Page() {
         NamesRow()
     }
     recording?.let { ComboRecorder(it) { recording = null } }
+    if (notThor) {
+        ModalPage(stringResource(R.string.not_thor_title), { Prefs.set(NOT_THOR_SEEN, true); notThor = false }, R.string.close) {
+            Markdown(stringResource(R.string.not_thor_body))
+        }
+    }
     settings?.let { open ->
         ModalPage(stringResource(open.title), { settings = null }, R.string.close) {
             when (open) {
@@ -381,6 +389,8 @@ private fun LanguageRow() {
 }
 
 private const val TWO_COLUMNS = 720
+private const val NOT_THOR_SEEN = "not_thor_seen"
+private val IS_THOR = Build.MANUFACTURER.equals("AYN", ignoreCase = true) && Build.MODEL.contains("Thor", ignoreCase = true)
 private const val STORAGE = "com.android.externalstorage.documents"
 private const val GALLERY = "https://github.com/yizerah/thor-gallery"
 private const val SERVICES = "enabled_accessibility_services"
