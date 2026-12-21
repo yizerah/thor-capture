@@ -23,7 +23,11 @@ object GameTool {
     private const val GAMENATIVE = "app.gamenative"
     private const val DROIDDECK = "com.droiddeck.launcher"
     private const val EMULATION_THREAD = "NativeEmulation"
-    private const val WAIT = 8_000L
+    /** How long the app waits for a screenshot's tag. */
+    const val DEADLINE = 4_000L
+
+    /** Leaves the app 2 s of [DEADLINE] to start this tool and read its apps, so a hung lookup still gets the others in. */
+    const val WAIT = DEADLINE - 2_000L
     private const val MB = 1L shl 20
 
     private val titleId = Regex("[0-9A-Fa-f]{16}")

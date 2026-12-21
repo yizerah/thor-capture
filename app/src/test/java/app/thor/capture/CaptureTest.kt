@@ -121,6 +121,10 @@ class CaptureTest {
         assertEquals(6, fields.size)
     }
 
+    @Test fun theToolAnswersBeforeTheAppGivesUp() {
+        assertTrue(GameTool.WAIT in 1..GameTool.DEADLINE - 1_000)
+    }
+
     @Test fun fastRatesNeedA120HzTopScreen() {
         assertEquals(120, frameRate(120, Target.TOP, 120f))
         assertEquals(60, frameRate(120, Target.TOP, 60f))
