@@ -19,7 +19,10 @@ import java.util.zip.CRC32
 object GameTool {
     private const val PEANUTS = "dev.nxnative.android.peanuts"
     private const val GAMENATIVE = "app.gamenative"
+    private const val DROIDDECK = "com.droiddeck.launcher"
     private const val MB = 1L shl 20
+
+    private val titleId = Regex("[0-9A-Fa-f]{16}")
 
     private val extension = Regex(
         "\\.(rvz|iso|gcm|gcz|wbfs|wia|ciso|3ds|cci|zcci|cia|cxi|app|nsp|nsz|xci|nca|chd|cso|pbp|cue|bin|img|m3u|nds|dsi|" +
@@ -88,9 +91,26 @@ object GameTool {
             .associate { it.substringBefore('=').trim() to it.substringAfter('=').trim() }
         val title = values["title"] ?: return null
         val pid = values["pid"]?.toIntOrNull() ?: return null
-        if (!title.matches(Regex("[0-9A-Fa-f]{16}")) || values["state"] != "running" || pid !in gamePids) return null
+        if (!title.matches(titleId) || values["state"] != "running" || pid !in gamePids) return null
         return Game(idOf(title), clean(values["name"].orEmpty().ifEmpty { title }))
     }
+
+    /** The title Eden launched last, from its `launched.json` (title ID -> `{timestamp, launch_count}`). */
+    fun latestTitle(json: String): String? {
+        val root = JSONObject(json)
+        return root.keys().asSequence().filter { it.matches(titleId) }
+            .maxByOrNull { root.optJSONObject(it)?.optLong("timestamp") ?: root.optLong(it) }
+    }
+
+    /** The only open game file whose name holds [title]'s ID. */
+    fun pathOfTitle(paths: List<String>, title: String): String? =
+        paths.singleOrNull { it.contains(title, ignoreCase = true) }
+
+    fun steamAppId(cmdline: String): String? =
+        Regex("SteamLaunch AppId=(\\d+)").find(cmdline.replace('\u0000', ' '))?.groupValues?.get(1)
+
+    fun manifestName(acf: String): String? =
+        Regex("\"name\"\\s+\"([^\"]*)\"").find(acf)?.groupValues?.get(1)?.takeIf { it.isNotBlank() }
 
     private fun clean(title: String): String =
         title.replace(Regex("[\\p{Cc}\\p{Zl}\\p{Zp}]"), " ").trim()
@@ -105,6 +125,7 @@ object GameTool {
         return when {
             pkg.startsWith("com.retroarch") -> retroArch(pids)
             pkg == GAMENATIVE -> gameNative(pids)
+            pkg == DROIDDECK -> droidDeck(pids)
             pkg == PEANUTS -> peanuts(pids)
             else -> emulator(pkg, pids)
         }
@@ -199,6 +220,16 @@ object GameTool {
         }
     }
 
+    private fun droidDeck(pids: List<Int>): Game? {
+        val launches = pids.mapNotNull { pid -> steamAppId(cmdline(pid))?.let { pid to it } }
+        val id = launches.firstOrNull()?.second ?: return null
+        val libraries = launches.filter { it.second == id }.mapNotNull { (pid, _) ->
+            runCatching { File(Os.readlink("/proc/$pid/cwd")).parentFile?.parentFile?.path }.getOrNull()
+        } + "/data/data/$DROIDDECK/files/linuxfs/root/.local/share/Steam/steamapps"
+        val title = libraries.firstNotNullOfOrNull { read("$it/appmanifest_$id.acf", MB)?.let(::manifestName) }
+        return Game(idOf("STEAM_$id"), clean(title ?: "STEAM_$id"))
+    }
+
     private fun peanuts(pids: List<Int>): Game? {
         val games = pids.filter { cmdline(it).substringBefore('\u0000') == "$PEANUTS:game" }
         if (games.isEmpty()) return null
@@ -207,9 +238,11 @@ object GameTool {
     }
 
     private fun emulator(pkg: String, pids: List<Int>): Game? {
-        val open = openGames(pids)
+        val paths = openPaths(pids)
+        val open = paths.map { fileGame(it) }.distinctBy { it.id }
         val name = runCatching { cocoonName(pkg, pids) }.getOrNull()
-        val chosen = open.singleOrNull()
+        val chosen = runCatching { launchedGame(pkg, paths) }.getOrNull()
+            ?: open.singleOrNull()
             ?: runCatching { recentGame(pkg) }.getOrNull()
                 ?.takeIf { recent -> open.isEmpty() || open.any { it.id == recent.id } }
             ?: name?.let { n ->
@@ -219,7 +252,13 @@ object GameTool {
         return if (name != null && sharedWords(name, chosen.title) > 0) Game(chosen.id, clean(name)) else chosen
     }
 
-    private fun openGames(pids: List<Int>): List<Game> {
+    /** The game Eden launched last, when its file is one of the open [paths]. */
+    private fun launchedGame(pkg: String, paths: List<String>): Game? {
+        val json = read("/storage/emulated/0/Android/data/$pkg/files/cache/launched.json", MB) ?: return null
+        return latestTitle(json)?.let { pathOfTitle(paths, it) }?.let { fileGame(it) }
+    }
+
+    private fun openPaths(pids: List<Int>): List<String> {
         val storage = listOf("/storage/", "/sdcard/", "/data/media/", "/mnt/")
         return pids.flatMap { pid ->
             File("/proc/$pid/fd").list().orEmpty().mapNotNull { fd ->
@@ -228,7 +267,7 @@ object GameTool {
         }.filter { path ->
             storage.any { path.startsWith(it) } && "/Android/data/" !in path && "/Android/obb/" !in path &&
                 extension.containsMatchIn(path)
-        }.map { fileGame(it) }.distinctBy { it.id }
+        }.distinct()
     }
 
     private fun recentGame(pkg: String): Game? {

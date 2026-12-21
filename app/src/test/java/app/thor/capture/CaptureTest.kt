@@ -74,6 +74,34 @@ class CaptureTest {
         assertNull(GameTool.peanutsGame(record.replace("running", "exited"), listOf(9376)))
     }
 
+    @Test fun edenLaunchRecordNamesTheLatestTitle() {
+        val json = """{"01001F5010DFA000":{"timestamp":1789717934,"launch_count":31},
+            "01009BF0072D4000":{"timestamp":1797854993,"launch_count":3},"0100F2C0115B6000":{"timestamp":1789704844,"launch_count":21}}"""
+        assertEquals("01009BF0072D4000", GameTool.latestTitle(json))
+        assertEquals("0100AAAAAAAAA000", GameTool.latestTitle("""{"0100AAAAAAAAA000":1797854993,"01009BF0072D4000":5}"""))
+        assertNull(GameTool.latestTitle("""{"not-a-title":{"timestamp":9}}"""))
+    }
+
+    @Test fun edenTitleNamesOneOpenFile() {
+        val base = "/mnt/user/0/x/ROMs/switch/Captain Toad Treasure Tracker [BASE][01009BF0072D4000][v0] (v1.0.0).nsp"
+        val update = "/mnt/user/0/x/ROMs/switch/update, dlc/Captain Toad Treasure Tracker [UPD][01009BF0072D4800][v327680] (v1.4.1).nsp"
+        val other = "/mnt/user/0/x/ROMs/switch/Super Mario Odyssey [BASE][0100000000010000][v0] (v1.0.0).nsp"
+        assertEquals(base, GameTool.pathOfTitle(listOf(other, update, base), "01009bf0072d4000"))
+        assertNull(GameTool.pathOfTitle(listOf(other, update), "01009BF0072D4000"))
+        assertNull(GameTool.pathOfTitle(listOf(base, base.replace("v0", "v1")), "01009BF0072D4000"))
+        assertEquals("Captain Toad Treasure Tracker", GameTool.fileGame(base).title)
+    }
+
+    @Test fun steamLaunchNamesTheRunningGame() {
+        val reaper = "/root/.local/share/Steam/steamrtarm64/reaper\u0000SteamLaunch\u0000AppId=1158850\u0000--\u0000proton"
+        assertEquals("1158850", GameTool.steamAppId(reaper))
+        assertNull(GameTool.steamAppId("steam\u0000-silent"))
+        assertNull(GameTool.steamAppId("reaper\u0000SteamLaunch\u0000AppId=\u0000--"))
+        assertEquals("steam-1158850", GameTool.idOf("STEAM_1158850"))
+        assertEquals("The Great Ace Attorney Chronicles", GameTool.manifestName("\"AppState\"\n{\n\t\"appid\"\t\t\"1158850\"\n\t\"name\"\t\t\"The Great Ace Attorney Chronicles\"\n}"))
+        assertNull(GameTool.manifestName("\"AppState\"\n{\n\t\"name\"\t\t\"\"\n}"))
+    }
+
     @Test fun fastRatesNeedA120HzTopScreen() {
         assertEquals(120, frameRate(120, Target.TOP, 120f))
         assertEquals(60, frameRate(120, Target.TOP, 60f))
