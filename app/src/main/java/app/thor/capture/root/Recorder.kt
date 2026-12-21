@@ -64,7 +64,8 @@ object Recorder {
             record(output, displays.split(',').map { it.toInt() }, audio, fps.toInt(), size.toInt())
             report("SAVED $reason".trim())
         } catch (t: Throwable) {
-            report("ERR ${reason.ifEmpty { (t.cause ?: t).toString() }}")
+            val last = (t.cause ?: t).toString().replace('\n', ' ')
+            report("ERR ${if (reason.isEmpty()) last else "$reason: $last"}")
             code = 1
         }
         Runtime.getRuntime().halt(code)
