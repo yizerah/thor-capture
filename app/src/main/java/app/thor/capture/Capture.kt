@@ -46,6 +46,9 @@ import kotlin.math.roundToInt
 fun frameRate(wanted: Int, target: Target, topHz: Float) =
     if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
 
+/** A value still waiting to be put back is the real original; the live setting is ours then. */
+fun touchesToRemember(waiting: String, current: String?) = waiting.ifEmpty { current?.toIntOrNull()?.toString() ?: "0" }
+
 /** Screenshots and screen recordings. */
 class Capture(private val service: CaptureService) {
     private val main = Handler(Looper.getMainLooper())
@@ -237,7 +240,7 @@ class Capture(private val service: CaptureService) {
         try {
             if (Prefs.flag("record_touches", false)) {
                 // remembered on disk so a killed process still puts it back
-                Prefs.set(TOUCHES, Root.exec("settings get system show_touches")?.toIntOrNull()?.toString() ?: "0")
+                Prefs.set(TOUCHES, touchesToRemember(Prefs.text(TOUCHES, ""), Root.exec("settings get system show_touches")))
                 Root.exec("settings put system show_touches 1")
             }
             val socket = "${service.packageName}.record"
