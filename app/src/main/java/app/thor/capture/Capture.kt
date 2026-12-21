@@ -348,7 +348,7 @@ class Capture(private val service: CaptureService) {
                     }.getOrDefault(false)
                     if (!published) all = false
                 }
-            }
+            } ?: error("no media provider")
         }
         return all && listed.isSuccess
     }
