@@ -96,6 +96,11 @@ object Recorder {
         val layerStack = int("layerStack")
         val rotation = int("rotation")
         val on = int("state") != 1
+        val longSide = maxOf(width, height)
+        val shortSide = minOf(width, height)
+
+        /** The rotation at which the screen is wider than tall: the picture is always laid out in that frame, however the screen is held. */
+        val landscape = if ((rotation % 2 == 0) == (width < height)) 1 else 0
     }
 
     private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int) {
@@ -105,10 +110,10 @@ object Recorder {
         val sound = audio != "none"
         val device = context.takeIf { sound && audio != "mic" }?.let(::playbackRecord)
         val mic = context.takeIf { sound && audio != "device" }?.let(::microphone)
-        val scale = if (size == 0) 1f else size / screens.minOf { minOf(it.width, it.height) }.toFloat()
+        val scale = if (size == 0) 1f else size / screens.minOf { it.shortSide }.toFloat()
         fun scaled(v: Int) = (v * scale).roundToInt() / 8 * 8
-        val width = screens.maxOf { scaled(it.width) }
-        val height = screens.sumOf { scaled(it.height) }
+        val width = screens.maxOf { scaled(it.longSide) }
+        val height = screens.sumOf { scaled(it.shortSide) }
 
         val (video, rate) = videoEncoder(width, height, fps)
         val muxer = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -119,8 +124,8 @@ object Recorder {
         val thread = HandlerThread("frames").apply { start() }
         var top = 0
         val sources = screens.map { screen ->
-            val w = scaled(screen.width)
-            val h = scaled(screen.height)
+            val w = scaled(screen.longSide)
+            val h = scaled(screen.shortSide)
             Source(screen, gl.texture(), Rect((width - w) / 2, height - top - h, (width + w) / 2, height - top), Handler(thread.looper))
                 .also { top += h }
         }
@@ -205,7 +210,7 @@ object Recorder {
         val free = Os.fstatvfs(output).let { it.f_bavail * it.f_bsize }
         reason = when {
             now.any { !it.on } -> "screen_off"
-            now.zip(screens).any { (a, b) -> minOf(a.width, a.height) != minOf(b.width, b.height) || maxOf(a.width, a.height) != maxOf(b.width, b.height) } -> "resized"
+            now.zip(screens).any { (a, b) -> a.longSide != b.longSide || a.shortSide != b.shortSide } -> "resized"
             free < 64L shl 20 -> "storage"
             else -> return
         }
@@ -296,9 +301,9 @@ object Recorder {
         }
     }
 
-    /** Copies the screen as it is [now] into the area it had at the start, turned by as many quarter turns as the screen has turned (the area is given in the turned frame). */
+    /** Copies the screen as it is [now] into its area, turned by the quarter turns the screen is away from landscape (the area is given in the turned frame). */
     private fun project(control: Class<*>, token: IBinder, source: Source, now: Screen) {
-        val turns = (now.rotation - source.screen.rotation + 4) % 4
+        val turns = (now.rotation - source.screen.landscape + 4) % 4
         val sideways = turns % 2 == 1
         val area = Rect(0, 0, if (sideways) source.area.height() else source.area.width(), if (sideways) source.area.width() else source.area.height())
         control.getMethod("setDisplayProjection", IBinder::class.java, Int::class.javaPrimitiveType, Rect::class.java, Rect::class.java)
