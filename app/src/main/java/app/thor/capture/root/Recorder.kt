@@ -25,6 +25,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.system.Os
 import android.view.Surface
+import app.thor.capture.core.stack
 import java.io.FileDescriptor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -51,8 +52,8 @@ internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
  * Root screen recorder: mirrors one or both screens, stacks them, and writes an MP4.
  *
  * `<socket> <appUid> <displays> <audio> <fps> <size>`: the app passes the output file descriptor with a
- * `GO` line and ends the recording with `STOP` (or by going away); replies are `STARTED <fps>` (the rate the
- * encoder took), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
+ * `GO` line and ends the recording with `STOP` (or by going away); replies are `STARTED <fps> <box>...` (the rate the
+ * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
  */
 object Recorder {
     private val stop = AtomicBoolean(false)
@@ -127,8 +128,9 @@ object Recorder {
         val mic = context.takeIf { sound && audio != "device" }?.let(::microphone)
         val scale = if (size == 0) 1f else size / screens.minOf { it.shortSide }.toFloat()
         fun scaled(v: Int) = (v * scale).roundToInt() / 8 * 8
-        val width = screens.maxOf { scaled(it.longSide) }
-        val height = screens.sumOf { scaled(it.shortSide) }
+        val places = stack(screens.map { scaled(it.longSide) to scaled(it.shortSide) })
+        val width = places.maxOf { it.width }
+        val height = places.last().bottom
 
         val (video, rate) = videoEncoder(width, height, fps)
         val muxer = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -137,12 +139,9 @@ object Recorder {
         video.start()
 
         val thread = HandlerThread("frames").apply { start() }
-        var top = 0
-        val sources = screens.map { screen ->
-            val w = scaled(screen.longSide)
-            val h = scaled(screen.shortSide)
-            Source(screen, gl.texture(), Rect((width - w) / 2, height - top - h, (width + w) / 2, height - top), Handler(thread.looper))
-                .also { top += h }
+        // GL counts rows from the bottom
+        val sources = screens.zip(places) { screen, at ->
+            Source(screen, gl.texture(), Rect(at.left, height - at.bottom, at.right, height - at.top), Handler(thread.looper))
         }
         val tokens = sources.map(::mirror)
 
@@ -169,7 +168,7 @@ object Recorder {
 
         val videoDrain = thread(name = "video") { guard { drain(video, sink) } }
         val audioJob = if (!sound) null else thread(name = "audio") { guard { recordAudio(device, mic, sink) } }
-        report("STARTED $rate")
+        report("STARTED $rate ${places.joinToString(" ") { it.text() }}")
 
         val frame = 1_000_000_000L / rate
         var next = System.nanoTime()

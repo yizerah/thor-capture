@@ -1,9 +1,11 @@
 package app.thor.capture
 
+import app.thor.capture.core.Box
 import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.CaptureTag.Game
 import app.thor.capture.core.CaptureTag.Shown
 import app.thor.capture.core.SaveFolder
+import app.thor.capture.core.stack
 import app.thor.capture.root.GameTool
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
@@ -28,6 +30,32 @@ class CaptureTest {
     @Test fun recordDropsAnUnsafePackage() {
         assertTrue(JSONObject(CaptureTag.json(Shown("a\";rm", Game("x", "x")), null)).isNull("top"))
         assertTrue(JSONObject(CaptureTag.json(Shown("a\";rm", Game("x", "x")), null)).isNull("topGame"))
+    }
+
+    @Test fun twoScreensAreStackedAndCentred() {
+        assertEquals(listOf(Box(0, 0, 1920, 1080), Box(340, 1080, 1580, 2160)), stack(listOf(1920 to 1080, 1240 to 1080)))
+        assertEquals(listOf(Box(0, 0, 848, 480), Box(152, 480, 696, 960)), stack(listOf(848 to 480, 544 to 480)))
+        assertEquals(listOf(Box(0, 0, 1240, 1080)), stack(listOf(1240 to 1080)))
+    }
+
+    @Test fun scaledScreensShareTheirEdge() {
+        val half = stack(listOf(1920 to 1080, 1240 to 1080)).map { it.scaled(0.4, 0.4) }
+        assertEquals(half[0].bottom, half[1].top)
+        assertEquals(Box(0, 0, 768, 432), half[0])
+    }
+
+    @Test fun aBoxSurvivesTheRecordersReply() {
+        assertEquals(Box(152, 480, 696, 960), Box.parse(Box(152, 480, 696, 960).text()))
+        assertNull(Box.parse("1,2,3"))
+        assertNull(Box.parse("1,2,x,4"))
+    }
+
+    @Test fun onlyTwoScreensSayWhereTheyAre() {
+        val rects = stack(listOf(1920 to 1080, 1240 to 1080))
+        val json = JSONObject(CaptureTag.json(Shown("app.one"), Shown("app.two"), 60, rects))
+        assertEquals("[[0,0,1920,1080],[340,1080,1580,2160]]", json.getJSONArray("rects").toString())
+        assertEquals(1, json.getInt("v"))
+        assertFalse(JSONObject(CaptureTag.json(Shown("app.one"), null)).has("rects"))
     }
 
     @Test fun onlyARecordingSaysItsFrameRate() {
