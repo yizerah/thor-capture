@@ -91,6 +91,7 @@ import app.thor.capture.ui.ChoiceRow
 import app.thor.capture.ui.Good
 import app.thor.capture.ui.Markdown
 import app.thor.capture.ui.Modal
+import app.thor.capture.ui.NameValue
 import app.thor.capture.ui.NotConfirm
 import app.thor.capture.ui.Panel
 import app.thor.capture.ui.RecordOptions
@@ -223,16 +224,17 @@ private fun Block(title: Int, actions: List<Action>, modifier: Modifier, onSetti
             // a long name or a large font makes the row taller instead of cutting the text off
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Cell({ if (CaptureService.instance != null) onAssign(action) }, Modifier.weight(1f).heightIn(min = 48.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(action.title), fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
-                        val combo = combos[action]
-                        val label = when {
-                            combo == null -> stringResource(R.string.combo_none)
-                            combo.press == Press.ONCE -> combo.label
-                            else -> "${combo.label} · ${stringResource(combo.press.title)}"
-                        }
-                        Text(label, fontSize = 13.sp, color = if (combo != null) Accent else Text2)
+                    val combo = combos[action]
+                    val label = when {
+                        combo == null -> stringResource(R.string.combo_none)
+                        combo.press == Press.ONCE -> combo.label
+                        else -> "${combo.label} · ${stringResource(combo.press.title)}"
                     }
+                    NameValue(
+                        { Text(stringResource(action.title), fontSize = 13.sp) },
+                        { Text(label, fontSize = 13.sp, color = if (combo != null) Accent else Text2) },
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    )
                 }
                 Cell({ Combos.set(action, null) }, Modifier.width(60.dp).fillMaxHeight()) {
                     Text(stringResource(R.string.combo_clear), fontSize = 13.sp)

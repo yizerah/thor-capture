@@ -47,12 +47,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.thor.capture.R
@@ -103,6 +111,64 @@ fun Cell(onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean =
 @Composable
 fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Cell(onClick, modifier.height(40.dp), selected) { Text(label, fontSize = 13.sp, maxLines = 1) }
+}
+
+/** A [name] with its [value] at the right end. When both do not fit on one line, the value goes under the name. */
+@Composable
+fun NameValue(name: @Composable () -> Unit, value: @Composable () -> Unit, modifier: Modifier = Modifier) {
+    Layout({ name(); value() }, modifier, NameValuePolicy)
+}
+
+private object NameValuePolicy : MeasurePolicy {
+    private val Gap = 8.dp
+    private val Line = 2.dp
+
+    private fun IntrinsicMeasureScope.fits(name: IntrinsicMeasurable, value: IntrinsicMeasurable, width: Int) =
+        name.maxIntrinsicWidth(Constraints.Infinity) + value.maxIntrinsicWidth(Constraints.Infinity) + Gap.roundToPx() <= width
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val (name, value) = measurables
+        val width = constraints.maxWidth
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gap = Gap.roundToPx()
+        return if (fits(name, value, width)) {
+            val v = value.measure(loose)
+            val n = name.measure(loose.copy(maxWidth = width - v.width - gap))
+            val height = maxOf(n.height, v.height)
+            layout(width, height) {
+                n.placeRelative(0, (height - n.height) / 2)
+                v.placeRelative(width - v.width, (height - v.height) / 2)
+            }
+        } else {
+            val n = name.measure(loose)
+            val v = value.measure(loose)
+            layout(width, n.height + Line.roundToPx() + v.height) {
+                n.placeRelative(0, 0)
+                v.placeRelative(0, n.height + Line.roundToPx())
+            }
+        }
+    }
+
+    private fun IntrinsicMeasureScope.height(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        val (name, value) = measurables
+        val gap = Gap.roundToPx()
+        return if (fits(name, value, width)) {
+            val valueWidth = value.maxIntrinsicWidth(Constraints.Infinity)
+            maxOf(name.minIntrinsicHeight(width - valueWidth - gap), value.minIntrinsicHeight(valueWidth))
+        } else {
+            name.minIntrinsicHeight(width) + Line.roundToPx() + value.minIntrinsicHeight(width)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        measurables.maxOf { it.minIntrinsicWidth(height) }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) =
+        measurables.sumOf { it.maxIntrinsicWidth(height) } + Gap.roundToPx()
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = height(measurables, width)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = height(measurables, width)
 }
 
 /** One setting on one line: its name, then its buttons. */
