@@ -110,7 +110,7 @@ object Recorder {
         val longSide = maxOf(width, height)
         val shortSide = minOf(width, height)
 
-        /** The rotation the picture is laid out at for this screen, however the screen is held. */
+        /** The rotation (0 or 1) at which this screen is wider than tall; the picture is laid out in that frame. */
         val landscape = landscapeRotation(rotation, width, height)
     }
 
@@ -325,7 +325,7 @@ object Recorder {
         }
     }
 
-    /** Copies the screen as it is [now] into its area of the picture, turned by the quarter turns it is away from landscape. For a sideways turn the destination rect has its width and height swapped. */
+    /** Copies the screen as it is [now] into its area of the picture, turned by the quarter turns it is away from landscape. */
     private fun project(control: Class<*>, token: IBinder, source: Source, now: Screen) {
         val turns = quarterTurns(now.rotation, source.screen.landscape)
         val sideways = turns % 2 == 1

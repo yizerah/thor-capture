@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
 fun frameRate(wanted: Int, target: Target, topHz: Float) =
     if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
 
-/** The show_touches value to put back: the one a killed recording left saved (the live 1 is ours), else the current setting, or 0 when it cannot be read. */
+/** The show_touches value to put back: the one still saved by an earlier recording (the live 1 is ours), else the current setting, else 0. */
 fun touchesToRemember(waiting: String, current: String?) = waiting.ifEmpty { current?.toIntOrNull()?.toString() ?: "0" }
 
 /** Screenshots and screen recordings. */
@@ -95,7 +95,7 @@ class Capture(private val service: CaptureService) {
     private fun ignored(pkg: String) = pkg == service.packageName || pkg == "android" || pkg == "com.android.systemui" ||
         pkg.startsWith("com.odin.gameassistant") || pkg.startsWith("com.odin.dualscreen.assistant") || "permissioncontroller" in pkg
 
-    /** Starts reading the apps on [ids] now, in the background, then asks once which game each runs. The returned function waits at most [GameTool.DEADLINE] in all, and gives null when the apps could not be read in time. */
+    /** Starts reading the apps on [ids] in the background, then asks once which game each runs. The returned function waits at most [GameTool.DEADLINE] in all; null if capture info is off or the apps could not be read. */
     private fun tag(ids: List<Int>, fps: Int? = null): () -> String? {
         if (!Prefs.flag("capture_info", true)) return { null }
         val read = FutureTask(Callable {
