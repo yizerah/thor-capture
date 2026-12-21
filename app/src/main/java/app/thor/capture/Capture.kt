@@ -313,11 +313,9 @@ class Capture(private val service: CaptureService) {
         service.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
         thread {
             restoreTouches()
-            // the recorder may still be finishing its file: look once more
-            if (!publishFinished()) {
-                Thread.sleep(15_000)
-                publishFinished()
-            }
+            // the recorder may still be finishing its file, and after a boot the media storage may not be there yet
+            var retries = 0
+            while (!publishFinished() && ++retries <= RETRIES) Thread.sleep(RETRY_WAIT)
         }
     }
 
@@ -379,6 +377,8 @@ class Capture(private val service: CaptureService) {
         private const val NOTIFICATION = 1
         private const val SAVED = 2
         private const val TOUCHES = "touches_before"
+        private const val RETRIES = 4
+        private const val RETRY_WAIT = 15_000L
         private val KNOWN_KINDS = setOf(
             AccessibilityWindowInfo.TYPE_APPLICATION, AccessibilityWindowInfo.TYPE_INPUT_METHOD, AccessibilityWindowInfo.TYPE_SYSTEM,
             AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER,
