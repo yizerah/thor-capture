@@ -47,7 +47,7 @@
     <string name="msg_no_screen">That screen is off or not there</string>
     <string name="msg_root_missing">Recording needs root</string>
     <string name="reason_screen_off">a screen turned off</string>
-    <string name="reason_rotated">the screen changed</string>
+    <string name="reason_resized">the screen size changed</string>
     <string name="reason_storage">storage is almost full</string>
     <string name="notif_recording">Recording the screen</string>
     <string name="notif_stop">Stop</string>

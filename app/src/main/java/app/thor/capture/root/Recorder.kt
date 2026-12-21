@@ -3,6 +3,7 @@ package app.thor.capture.root
 import android.content.Context
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
+import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -100,9 +101,10 @@ object Recorder {
     private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int) {
         val screens = ids.map(::Screen)
         // needs the main looper, and a failure here must end the run before anything is written
-        val context = if (audio == "none") null else systemContext()
-        val device = context?.takeIf { audio != "mic" }?.let(::playbackRecord)
-        val mic = context?.takeIf { audio != "device" }?.let(::microphone)
+        val context = systemContext()
+        val sound = audio != "none"
+        val device = context.takeIf { sound && audio != "mic" }?.let(::playbackRecord)
+        val mic = context.takeIf { sound && audio != "device" }?.let(::microphone)
         val scale = if (size == 0) 1f else size / screens.minOf { minOf(it.width, it.height) }.toFloat()
         fun scaled(v: Int) = (v * scale).roundToInt() / 8 * 8
         val width = screens.maxOf { scaled(it.width) }
@@ -110,7 +112,7 @@ object Recorder {
 
         val (video, rate) = videoEncoder(width, height, fps)
         val muxer = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val sink = Sink(muxer, if (audio == "none") 1 else 2)
+        val sink = Sink(muxer, if (sound) 2 else 1)
         val gl = Gl(video.createInputSurface())
         video.start()
 
@@ -124,8 +126,28 @@ object Recorder {
         }
         val tokens = sources.map(::mirror)
 
+        // a turned screen keeps its place in the picture and shows turned
+        fun follow(index: Int) = guard {
+            val source = sources[index]
+            val now = Screen(source.screen.id)
+            if (now.rotation != source.rotation) {
+                transaction { project(it, tokens[index], source, now) }
+                source.rotation = now.rotation
+            }
+        }
+        val displays = context.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) {}
+            override fun onDisplayRemoved(displayId: Int) {}
+            override fun onDisplayChanged(displayId: Int) {
+                sources.indexOfFirst { it.screen.id == displayId }.takeIf { it >= 0 }?.let(::follow)
+            }
+        }
+        displays.registerDisplayListener(listener, Handler(thread.looper))
+        sources.indices.forEach(::follow)
+
         val videoDrain = thread(name = "video") { guard { drain(video, sink) } }
-        val audioJob = if (context == null) null else thread(name = "audio") { guard { recordAudio(device, mic, sink) } }
+        val audioJob = if (!sound) null else thread(name = "audio") { guard { recordAudio(device, mic, sink) } }
         report("STARTED $rate")
 
         val frame = 1_000_000_000L / rate
@@ -160,6 +182,7 @@ object Recorder {
 
         val control = Class.forName("android.view.SurfaceControl")
         guard {
+            displays.unregisterDisplayListener(listener)
             tokens.forEach { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, it) }
             video.signalEndOfInputStream()
         }
@@ -182,7 +205,7 @@ object Recorder {
         val free = Os.fstatvfs(output).let { it.f_bavail * it.f_bsize }
         reason = when {
             now.any { !it.on } -> "screen_off"
-            now.zip(screens).any { (a, b) -> a.rotation != b.rotation || a.width != b.width } -> "rotated"
+            now.zip(screens).any { (a, b) -> minOf(a.width, a.height) != minOf(b.width, b.height) || maxOf(a.width, a.height) != maxOf(b.width, b.height) } -> "resized"
             free < 64L shl 20 -> "storage"
             else -> return
         }
@@ -255,21 +278,35 @@ object Recorder {
         val control = Class.forName("android.view.SurfaceControl")
         val token = control.getMethod("createDisplay", String::class.java, Boolean::class.javaPrimitiveType)
             .invoke(null, "thor-capture-record", false) as IBinder
-        val int = Int::class.javaPrimitiveType
-        control.getMethod("openTransaction").invoke(null)
-        try {
-            control.getMethod("setDisplaySurface", IBinder::class.java, Surface::class.java)
-                .invoke(null, token, Surface(source.texture))
-            control.getMethod("setDisplayProjection", IBinder::class.java, int, Rect::class.java, Rect::class.java)
-                .invoke(null, token, 0, Rect(0, 0, source.screen.width, source.screen.height), Rect(0, 0, source.area.width(), source.area.height()))
-            control.getMethod("setDisplayLayerStack", IBinder::class.java, int).invoke(null, token, source.screen.layerStack)
-        } finally {
-            control.getMethod("closeTransaction").invoke(null)
+        transaction {
+            it.getMethod("setDisplaySurface", IBinder::class.java, Surface::class.java).invoke(null, token, Surface(source.texture))
+            project(it, token, source, source.screen)
+            it.getMethod("setDisplayLayerStack", IBinder::class.java, Int::class.javaPrimitiveType).invoke(null, token, source.screen.layerStack)
         }
         return token
     }
 
+    private fun transaction(block: (Class<*>) -> Unit) {
+        val control = Class.forName("android.view.SurfaceControl")
+        control.getMethod("openTransaction").invoke(null)
+        try {
+            block(control)
+        } finally {
+            control.getMethod("closeTransaction").invoke(null)
+        }
+    }
+
+    /** Copies the screen as it is [now] into the area it had at the start, turned by as many quarter turns as the screen has turned (the area is given in the turned frame). */
+    private fun project(control: Class<*>, token: IBinder, source: Source, now: Screen) {
+        val turns = (now.rotation - source.screen.rotation + 4) % 4
+        val sideways = turns % 2 == 1
+        val area = Rect(0, 0, if (sideways) source.area.height() else source.area.width(), if (sideways) source.area.width() else source.area.height())
+        control.getMethod("setDisplayProjection", IBinder::class.java, Int::class.javaPrimitiveType, Rect::class.java, Rect::class.java)
+            .invoke(null, token, turns, Rect(0, 0, now.width, now.height), area)
+    }
+
     private class Source(val screen: Screen, val id: Int, val area: Rect, handler: Handler) {
+        @Volatile var rotation = screen.rotation
         val dirty = AtomicBoolean(false)
         val texture = SurfaceTexture(id).apply {
             setDefaultBufferSize(area.width(), area.height())

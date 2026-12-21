@@ -297,7 +297,7 @@ class Capture(private val service: CaptureService) {
 
     private fun words(reason: String) = when (reason) {
         "screen_off" -> service.getString(R.string.reason_screen_off)
-        "rotated" -> service.getString(R.string.reason_rotated)
+        "resized" -> service.getString(R.string.reason_resized)
         "storage" -> service.getString(R.string.reason_storage)
         else -> reason
     }
