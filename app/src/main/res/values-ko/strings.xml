@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="service_description">AYN Thor의 두 화면을 버튼 조합으로 캡처·녹화합니다. 켜져 있는 앱은 캡처하는 순간에만 확인합니다.</string>
+    <string name="service_description">두 화면을 버튼 조합으로 캡처·녹화합니다. 켜져 있는 앱은 캡처하는 순간에만 확인합니다.</string>
 
     <string name="top">위 화면</string>
     <string name="bottom">아래 화면</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="service_description">Takes screenshots and screen recordings of the two AYN Thor screens with button combos. Reads which apps are on screen only when you capture.</string>
+    <string name="service_description">Takes screenshots and screen recordings of both screens with button combos. Reads which apps are on screen only when you capture.</string>
 
     <string name="top">Top</string>
     <string name="bottom">Bottom</string>
