@@ -27,10 +27,14 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.system.Os
+import android.system.OsConstants
 import android.view.Surface
 import androidx.annotation.RequiresApi
+import app.thor.capture.core.Box
+import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.stack
 import java.io.FileDescriptor
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,6 +63,7 @@ internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
  * `<socket> <appUid> <displays> <audio> <fps> <size>`: the app passes the output file descriptor with a
  * `GO` line and ends the recording with `STOP` (or by going away); replies are `STARTED <fps> <box>...` (the rate the
  * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
+ * The app then adds the capture record; if it is gone by then, the recorder adds where the screens sit.
  */
 object Recorder {
     private val stop = AtomicBoolean(false)
@@ -81,8 +86,8 @@ object Recorder {
                 stop.set(true)
             }
             val (displays, audio, fps, size) = args.takeLast(4)
-            record(output, displays.split(',').map { it.toInt() }, audio, fps.toInt(), size.toInt())
-            report("SAVED $reason".trim())
+            val places = record(output, displays.split(',').map { it.toInt() }, audio, fps.toInt(), size.toInt())
+            if (!report("SAVED $reason".trim())) addPlaces(output, places)
         } catch (t: Throwable) {
             val last = (t.cause ?: t).toString().replace('\n', ' ')
             report("ERR ${if (reason.isEmpty()) last else "$reason: $last"}")
@@ -101,8 +106,13 @@ object Recorder {
         }
     }
 
-    private fun report(line: String) {
-        runCatching { socket?.outputStream?.write("$line\n".toByteArray()) }
+    /** False when the app is no longer there to read it. */
+    private fun report(line: String) = runCatching { socket!!.outputStream.write("$line\n".toByteArray()) }.isSuccess
+
+    private fun addPlaces(output: FileDescriptor, places: List<Box>) {
+        val json = CaptureTag.placesOnly(places) ?: return
+        Os.lseek(output, 0, OsConstants.SEEK_END)
+        FileOutputStream(output).write(CaptureTag.mp4Box(json))
     }
 
     private class Screen(val id: Int) {
@@ -124,7 +134,7 @@ object Recorder {
         val landscape = landscapeRotation(rotation, width, height)
     }
 
-    private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int) {
+    private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int): List<Box> {
         val screens = ids.map(::Screen)
         // needs the main looper, and a failure here must end the run before anything is written
         val context = systemContext()
@@ -205,6 +215,7 @@ object Recorder {
         sink.finish()
         muxer.stop()
         muxer.release()
+        return places
     }
 
     /** A failure ends the recording, keeping what was recorded so far. */
