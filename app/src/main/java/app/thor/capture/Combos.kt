@@ -9,12 +9,12 @@ enum class Button(val label: String) {
     val system get() = this == HOME || this == BACK
 }
 
-enum class Target(val title: Int) { TOP(R.string.top), BOTTOM(R.string.bottom), BOTH(R.string.both) }
+enum class Target(val title: Int) { BOTH(R.string.both), TOP(R.string.top), BOTTOM(R.string.bottom) }
 
 enum class Action(val title: Int) {
     SHOT(R.string.act_shot), SHOT_TOP(R.string.act_shot_top), SHOT_BOTTOM(R.string.act_shot_bottom),
-    RECORD(R.string.act_record), RECORD_TOP(R.string.act_record_top), RECORD_BOTTOM(R.string.act_record_bottom),
-    RECORD_BOTH(R.string.act_record_both),
+    RECORD(R.string.act_record), RECORD_BOTH(R.string.act_record_both), RECORD_TOP(R.string.act_record_top),
+    RECORD_BOTTOM(R.string.act_record_bottom),
 }
 
 /** [taps] is how many presses in a row it takes; a long press has none. */
