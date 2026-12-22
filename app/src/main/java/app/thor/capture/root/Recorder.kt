@@ -168,7 +168,6 @@ object Recorder {
 
         val frame = 1_000_000_000L / rate
         var next = System.nanoTime()
-        var followed = next
         var checked = next
         guard {
             while (!stop.get()) {
@@ -178,10 +177,7 @@ object Recorder {
                     continue
                 }
                 next = maxOf(next + frame, now)
-                if (now - followed > 50_000_000L) {
-                    followed = now
-                    follow()
-                }
+                follow()
                 var changed = false
                 // each call takes one picture, and the last one of a still screen would wait in the queue for good
                 for (source in sources) repeat(source.fresh.getAndSet(0)) {
