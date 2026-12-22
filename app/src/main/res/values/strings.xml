@@ -65,7 +65,7 @@
     <string name="title" translatable="false">thor capture</string>
     <string name="help">Help</string>
     <string name="guide_access">Turn on the Thor Capture accessibility service with the button below or in Android Settings → Accessibility.</string>
-    <string name="guide_root">This device\'s script service is not available. Recording and game names need it. On an AYN Thor, turn Force SELinux off.</string>
+    <string name="guide_root">This device\'s script service is not available. Recording and game names need it. On an AYN Thor, turn Force SELinux off. While it is off, any other installed app can use root too, so install only apps you trust and turn it back on when you do not need it.</string>
     <string name="not_thor_title">This is not an AYN Thor</string>
     <string name="not_thor_body">Tested only on the AYN Thor. On other devices the features below may not work properly.\n- **Recording**\n- **Saving app and game names in files**</string>
     <string name="open_accessibility">Open accessibility settings</string>

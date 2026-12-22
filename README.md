@@ -33,7 +33,7 @@ A screenshot of both screens comes out as one picture:
 
 Android 13 or later. Tested only on the AYN Thor. Other dual-screen devices, such as the Retroid Pocket Duo, are untested.
 
-Recording and game names need the device's script service. On the AYN Thor, turn **Force SELinux** off.
+Recording and game names need the device's script service. On the AYN Thor, turn **Force SELinux** off. While it is off, any other installed app can use the same service to run commands as root, so install only apps you trust and turn it back on when you do not need it.
 
 ## Setup
 
