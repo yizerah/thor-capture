@@ -2,7 +2,7 @@
 
 Screenshots and screen recording for both screens of the AYN Thor, started with button combos. Download the APK from [Releases](../../releases).
 
-![Button combos for screenshots and recording](img/Screenshot_20261220-192034.png)
+![Button combos for screenshots and recording](img/combos.png)
 
 ## Features
 
@@ -21,7 +21,7 @@ A screenshot of both screens comes out as one picture:
 </p>
 
 > [!NOTE]
-> To see dual-screen screenshots and recordings the way they looked on the device, use [Thor Gallery](https://github.com/yizerah/thor-gallery).
+> To see dual-screen screenshots and recordings the way they looked on the device, use [Thor Gallery](https://github.com/yizerah/thor-gallery). Captures from devices other than the AYN Thor need Thor Gallery 1.2.0 or later.
 
 ## Settings
 
@@ -31,9 +31,9 @@ A screenshot of both screens comes out as one picture:
 
 ## Requirements
 
-Android 13 or later. Tested only on the AYN Thor.
+Android 13 or later. Tested only on the AYN Thor. Other dual-screen devices, such as the Retroid Pocket Duo, are untested.
 
-Recording and game names need the Thor's script service with **Force SELinux** off.
+Recording and game names need the device's script service. On the AYN Thor, turn **Force SELinux** off.
 
 ## Setup
 
