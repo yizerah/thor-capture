@@ -100,9 +100,9 @@ class Capture(private val service: CaptureService) {
     private fun ignored(pkg: String) = pkg == service.packageName || pkg == "android" || pkg == "com.android.systemui" ||
         VENDOR_PANELS.any(pkg::startsWith) || "permissioncontroller" in pkg
 
-    /** Starts reading the apps on [ids] in the background, then asks once which game each runs. The returned function, given where the screens sit in the file, waits at most [GameTool.DEADLINE] in all; null if capture info is off or the apps could not be read. */
+    /** Starts reading the apps on [ids] in the background, then asks once which game each runs. The returned function, given where the screens sit in the file, waits at most [GameTool.DEADLINE] in all. If capture info is off or the apps could not be read, it gives [CaptureTag.placesOnly]. */
     private fun tag(ids: List<Int>, fps: Int? = null): (List<Box>) -> String? {
-        if (!Prefs.flag("capture_info", true)) return { null }
+        if (!Prefs.flag("capture_info", true)) return CaptureTag::placesOnly
         val read = FutureTask(Callable {
             val apps = apps()
             val top = apps[Display.DEFAULT_DISPLAY].takeIf { Display.DEFAULT_DISPLAY in ids }
@@ -118,7 +118,7 @@ class Capture(private val service: CaptureService) {
                 val found = runCatching { games.get(left, TimeUnit.NANOSECONDS) }.getOrDefault(emptyMap())
                 fun shown(pkg: String?) = pkg?.let { CaptureTag.Shown(it, found[it]) }
                 CaptureTag.json(shown(top), shown(low), fps, places.takeIf { it.size == 2 })
-            }
+            } ?: CaptureTag.placesOnly(places)
         }
     }
 

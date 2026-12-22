@@ -58,6 +58,13 @@ class CaptureTest {
         assertFalse(JSONObject(CaptureTag.json(Shown("app.one"), null)).has("rects"))
     }
 
+    @Test fun twoScreensArePlacedEvenWithoutTheirApps() {
+        val json = JSONObject(CaptureTag.placesOnly(stack(listOf(1920 to 1080, 1280 to 960)))!!)
+        assertEquals("[[0,0,1920,1080],[320,1080,1600,2040]]", json.getJSONArray("rects").toString())
+        assertTrue(listOf("top", "bottom", "topGame", "bottomGame", "fps").all(json::isNull))
+        assertNull(CaptureTag.placesOnly(stack(listOf(1920 to 1080))))
+    }
+
     @Test fun onlyARecordingSaysItsFrameRate() {
         assertEquals(60, JSONObject(CaptureTag.json(Shown("app.one"), null, 60)).getInt("fps"))
         assertFalse(JSONObject(CaptureTag.json(Shown("app.one"), null)).has("fps"))
