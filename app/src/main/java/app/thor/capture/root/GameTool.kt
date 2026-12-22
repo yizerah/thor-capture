@@ -30,6 +30,9 @@ object GameTool {
     const val WAIT = DEADLINE - 2_000L
     private const val MB = 1L shl 20
 
+    /** Holds copies of other apps' files for this run; [main] deletes it. */
+    private val scratch = File("/data/local/tmp/gametool-${UUID.randomUUID()}")
+
     private val titleId = Regex("[0-9A-Fa-f]{16}")
 
     private val extension = Regex(
@@ -51,6 +54,8 @@ object GameTool {
     fun main(args: Array<String>) {
         println("OK\t" + answer(args.toList(), WAIT, ::gameOf).joinToString("\t"))
         System.out.flush()
+        // a lookup still running is cut off here, so it cannot clean up after itself
+        scratch.deleteRecursively()
         Runtime.getRuntime().halt(0)
     }
 
@@ -218,21 +223,15 @@ object GameTool {
             "SELECT title FROM gog_games WHERE id = ?"
         }
         val live = "/data/data/$GAMENATIVE/databases/pluvia.db"
-        val dir = File("/data/local/tmp/gametool-${UUID.randomUUID()}")
-        Os.mkdir(dir.path, 0b111_000_000)
-        try {
-            val copy = File(dir, "pluvia.db")
-            for (suffix in listOf("", "-wal")) {
-                if (suffix.isNotEmpty() && !File(live + suffix).exists()) continue
-                FileOutputStream(copy.path + suffix).use { transfer(live + suffix, 256 * MB - 1, it) }
-            }
-            // Writable so that SQLite can recover the copied WAL.
-            return SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-                db.rawQuery(query, arrayOf(number)).use { if (it.moveToFirst()) it.getString(0) else null }
-            }
-        } finally {
-            dir.listFiles()?.forEach { it.delete() }
-            dir.delete()
+        Os.mkdir(scratch.path, 0b111_000_000)
+        val copy = File(scratch, "pluvia.db")
+        for (suffix in listOf("", "-wal")) {
+            if (suffix.isNotEmpty() && !File(live + suffix).exists()) continue
+            FileOutputStream(copy.path + suffix).use { transfer(live + suffix, 256 * MB - 1, it) }
+        }
+        // Writable so that SQLite can recover the copied WAL.
+        return SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.rawQuery(query, arrayOf(number)).use { if (it.moveToFirst()) it.getString(0) else null }
         }
     }
 
