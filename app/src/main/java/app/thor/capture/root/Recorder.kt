@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplayConfig
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -19,17 +20,21 @@ import android.opengl.EGL14
 import android.opengl.EGLExt
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
+import android.opengl.Matrix
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.system.Os
 import android.view.Surface
+import androidx.annotation.RequiresApi
 import app.thor.capture.core.stack
 import java.io.FileDescriptor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
@@ -143,28 +148,19 @@ object Recorder {
         val sources = screens.zip(places) { screen, at ->
             Source(screen, gl.texture(), Rect(at.left, height - at.bottom, at.right, height - at.top), Handler(thread.looper))
         }
-        val tokens = sources.map(::mirror)
+        val mirrors = sources.map { if (Build.VERSION.SDK_INT >= 34) DisplayMirror(it, context, scale, rate) else LayerMirror(it) }
 
         // a turned screen keeps its place in the picture and shows turned
-        fun follow(index: Int) = guard {
-            if (stop.get()) return@guard
-            val source = sources[index]
-            val now = Screen(source.screen.id)
-            if (now.rotation != source.rotation) {
-                transaction { project(it, tokens[index], source, now) }
-                source.rotation = now.rotation
+        // asked for rather than listened to: the first Android 14 never tells this process that a display changed
+        fun follow() = sources.zip(mirrors).forEach { (source, mirror) ->
+            guard {
+                val now = Screen(source.screen.id)
+                if (now.rotation != source.rotation) {
+                    mirror.turn(now)
+                    source.rotation = now.rotation
+                }
             }
         }
-        val displays = context.getSystemService(DisplayManager::class.java)
-        val listener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) {}
-            override fun onDisplayRemoved(displayId: Int) {}
-            override fun onDisplayChanged(displayId: Int) {
-                sources.indexOfFirst { it.screen.id == displayId }.takeIf { it >= 0 }?.let(::follow)
-            }
-        }
-        displays.registerDisplayListener(listener, Handler(thread.looper))
-        sources.indices.forEach(::follow)
 
         val videoDrain = thread(name = "video") { guard { drain(video, sink) } }
         val audioJob = if (!sound) null else thread(name = "audio") { guard { recordAudio(device, mic, sink) } }
@@ -181,8 +177,10 @@ object Recorder {
                     continue
                 }
                 next = maxOf(next + frame, now)
+                follow()
                 var changed = false
-                for (source in sources) if (source.dirty.getAndSet(false)) {
+                // each call takes one picture, and the last one of a still screen would wait in the queue for good
+                for (source in sources) repeat(source.fresh.getAndSet(0)) {
                     source.texture.updateTexImage()
                     changed = true
                 }
@@ -200,9 +198,7 @@ object Recorder {
             }
         }
 
-        val control = Class.forName("android.view.SurfaceControl")
-        guard { displays.unregisterDisplayListener(listener) }
-        tokens.forEach { token -> guard { control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, token) } }
+        mirrors.forEach { guard { it.close() } }
         guard { video.signalEndOfInputStream() }
         videoDrain.join(8000)
         audioJob?.join(8000)
@@ -306,45 +302,112 @@ object Recorder {
         }
     }
 
-    private fun mirror(source: Source): IBinder {
-        val control = Class.forName("android.view.SurfaceControl")
-        val token = control.getMethod("createDisplay", String::class.java, Boolean::class.javaPrimitiveType)
+    /** Copies one screen into the texture of its [Source]. */
+    private interface Mirror {
+        /** Follows the screen to the rotation it has [now]. */
+        fun turn(now: Screen)
+        fun close()
+    }
+
+    /** Android 13: a SurfaceFlinger display on the screen's layers, turned by its projection. */
+    private class LayerMirror(private val source: Source) : Mirror {
+        private val control = Class.forName("android.view.SurfaceControl")
+        private val token = control.getMethod("createDisplay", String::class.java, Boolean::class.javaPrimitiveType)
             .invoke(null, "thor-capture-record", false) as IBinder
-        transaction {
-            it.getMethod("setDisplaySurface", IBinder::class.java, Surface::class.java).invoke(null, token, Surface(source.texture))
-            project(it, token, source, source.screen)
-            it.getMethod("setDisplayLayerStack", IBinder::class.java, Int::class.javaPrimitiveType).invoke(null, token, source.screen.layerStack)
+
+        init {
+            transaction {
+                control.getMethod("setDisplaySurface", IBinder::class.java, Surface::class.java).invoke(null, token, Surface(source.texture))
+                project(source.screen)
+                control.getMethod("setDisplayLayerStack", IBinder::class.java, Int::class.javaPrimitiveType).invoke(null, token, source.screen.layerStack)
+            }
         }
-        return token
+
+        override fun turn(now: Screen) = transaction { project(now) }
+
+        override fun close() {
+            control.getMethod("destroyDisplay", IBinder::class.java).invoke(null, token)
+        }
+
+        private fun transaction(block: () -> Unit) {
+            control.getMethod("openTransaction").invoke(null)
+            try {
+                block()
+            } finally {
+                control.getMethod("closeTransaction").invoke(null)
+            }
+        }
+
+        private fun project(now: Screen) {
+            val turns = quarterTurns(now.rotation, source.screen.landscape)
+            val sideways = turns % 2 == 1
+            val area = Rect(0, 0, if (sideways) source.area.height() else source.area.width(), if (sideways) source.area.width() else source.area.height())
+            control.getMethod("setDisplayProjection", IBinder::class.java, Int::class.javaPrimitiveType, Rect::class.java, Rect::class.java)
+                .invoke(null, token, turns, Rect(0, 0, now.width, now.height), area)
+        }
     }
 
-    private fun transaction(block: (Class<*>) -> Unit) {
-        val control = Class.forName("android.view.SurfaceControl")
-        control.getMethod("openTransaction").invoke(null)
-        try {
-            block(control)
-        } finally {
-            control.getMethod("closeTransaction").invoke(null)
-        }
-    }
+    /**
+     * Android 14 and later: a virtual display that mirrors the screen. It always shows the screen upright and adds bars when the
+     * shape differs, so it takes the screen's own shape and the drawing turns it.
+     */
+    @RequiresApi(34)
+    private class DisplayMirror(private val source: Source, context: Context, private val scale: Float, fps: Int) : Mirror {
+        private fun scaled(v: Int) = (v * scale).roundToInt()
 
-    /** Copies the screen as it is [now] into its area of the picture, turned by the quarter turns it is away from landscape. */
-    private fun project(control: Class<*>, token: IBinder, source: Source, now: Screen) {
-        val turns = quarterTurns(now.rotation, source.screen.landscape)
-        val sideways = turns % 2 == 1
-        val area = Rect(0, 0, if (sideways) source.area.height() else source.area.width(), if (sideways) source.area.width() else source.area.height())
-        control.getMethod("setDisplayProjection", IBinder::class.java, Int::class.javaPrimitiveType, Rect::class.java, Rect::class.java)
-            .invoke(null, token, turns, Rect(0, 0, now.width, now.height), area)
+        private val display = source.screen.let { screen ->
+            source.show(screen, scaled(screen.width), scaled(screen.height))
+            val config = VirtualDisplayConfig.Builder("thor-capture-record", scaled(screen.width), scaled(screen.height), DENSITY)
+                .setFlags(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)
+                .setRequestedRefreshRate(fps.toFloat())
+                .setSurface(Surface(source.texture))
+            config.javaClass.getMethod("setDisplayIdToMirror", Int::class.javaPrimitiveType).invoke(config, screen.id)
+            context.getSystemService(DisplayManager::class.java).createVirtualDisplay(config.build()) ?: error("virtual display")
+        }
+
+        init {
+            // a still screen sometimes sends no first picture, and attaching the surface again, once seen gone, asks for it
+            var tries = 0
+            while (!pictured() && tries++ < 5) {
+                val surface = display.surface
+                display.surface = null
+                Thread.sleep(50)
+                display.surface = surface
+            }
+        }
+
+        private fun pictured(): Boolean {
+            val until = System.nanoTime() + 200_000_000L
+            while (source.fresh.get() == 0 && System.nanoTime() < until) Thread.sleep(5)
+            return source.fresh.get() > 0
+        }
+
+        override fun turn(now: Screen) {
+            source.show(now, scaled(now.width), scaled(now.height))
+            display.resize(scaled(now.width), scaled(now.height), DENSITY)
+        }
+
+        override fun close() = display.release()
     }
 
     private class Source(val screen: Screen, val id: Int, val area: Rect, handler: Handler) {
-        @Volatile var rotation = screen.rotation
-        val dirty = AtomicBoolean(false)
+        var rotation = screen.rotation
+        val fresh = AtomicInteger()
         val texture = SurfaceTexture(id).apply {
             setDefaultBufferSize(area.width(), area.height())
-            setOnFrameAvailableListener({ dirty.set(true) }, handler)
+            setOnFrameAvailableListener({ fresh.incrementAndGet() }, handler)
         }
         val matrix = FloatArray(16)
+
+        /** The clockwise quarter turns still to be made when drawing. */
+        var turns = 0
+            private set
+
+        /** Takes upright pictures of this size from the screen as it is [now]. */
+        fun show(now: Screen, width: Int, height: Int) {
+            texture.setDefaultBufferSize(width, height)
+            turns = quarterTurns(now.rotation, screen.landscape)
+        }
     }
 
     private class Gl(surface: Surface) {
@@ -401,6 +464,9 @@ object Recorder {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             for (source in sources) {
                 source.texture.getTransformMatrix(source.matrix)
+                Matrix.translateM(source.matrix, 0, 0.5f, 0.5f, 0f)
+                Matrix.rotateM(source.matrix, 0, 90f * source.turns, 0f, 0f, 1f)
+                Matrix.translateM(source.matrix, 0, -0.5f, -0.5f, 0f)
                 GLES20.glViewport(source.area.left, source.area.top, source.area.width(), source.area.height())
                 GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, source.id)
                 GLES20.glUniformMatrix4fv(matrixAt, 1, false, source.matrix, 0)
@@ -411,6 +477,8 @@ object Recorder {
         }
     }
 
+    /** Any will do: a mirror lays nothing out. */
+    private const val DENSITY = 160
     private const val SAMPLES = 48_000
     private const val FRAMES = 1024
 
