@@ -98,7 +98,7 @@ class Capture(private val service: CaptureService) {
     }
 
     private fun ignored(pkg: String) = pkg == service.packageName || pkg == "android" || pkg == "com.android.systemui" ||
-        pkg.startsWith("com.odin.gameassistant") || pkg.startsWith("com.odin.dualscreen.assistant") || "permissioncontroller" in pkg
+        VENDOR_PANELS.any(pkg::startsWith) || "permissioncontroller" in pkg
 
     /** Starts reading the apps on [ids] in the background, then asks once which game each runs. The returned function, given where the screens sit in the file, waits at most [GameTool.DEADLINE] in all; null if capture info is off or the apps could not be read. */
     private fun tag(ids: List<Int>, fps: Int? = null): (List<Box>) -> String? {
@@ -406,6 +406,11 @@ class Capture(private val service: CaptureService) {
         private const val TOUCHES = "touches_before"
         private const val RETRIES = 4
         private const val RETRY_WAIT = 15_000L
+        /** The quick panels AYN and Retroid put over an app. */
+        private val VENDOR_PANELS = listOf(
+            "com.odin.gameassistant", "com.odin.dualscreen.assistant",
+            "com.rp.gameassistant", "com.retroidpocket.gameassistant", "com.retroidpocket.dualscreen.assistant",
+        )
         private val KNOWN_KINDS = setOf(
             AccessibilityWindowInfo.TYPE_APPLICATION, AccessibilityWindowInfo.TYPE_INPUT_METHOD, AccessibilityWindowInfo.TYPE_SYSTEM,
             AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY, AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER,
