@@ -26,6 +26,9 @@ object CaptureTag {
         return """{"v":1,"top":${app(top)},"bottom":${app(bottom)},"topGame":${game(top)},"bottomGame":${game(bottom)}$rate$places}"""
     }
 
+    /** The record without apps, games or rate: only where two screens sit in the file. Null for one screen, which has nothing to say. */
+    fun placesOnly(places: List<Box>): String? = places.takeIf { it.size == 2 }?.let { json(null, null, rects = it) }
+
     private fun text(s: String) = buildString {
         append('"')
         s.forEach { c -> if (c == '"' || c == '\\') append('\\').append(c) else if (c < ' ') append("\\u%04x".format(c.code)) else append(c) }
