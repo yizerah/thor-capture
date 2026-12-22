@@ -370,11 +370,12 @@ object Recorder {
         }
 
         init {
-            // a still screen sometimes sends no first picture, and attaching the surface again asks for it
+            // a still screen sometimes sends no first picture, and attaching the surface again, once seen gone, asks for it
             var tries = 0
             while (!pictured() && tries++ < 5) {
                 val surface = display.surface
                 display.surface = null
+                Thread.sleep(50)
                 display.surface = surface
             }
         }
