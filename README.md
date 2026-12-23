@@ -7,7 +7,7 @@ Screenshots and screen recording for both screens of the AYN Thor and other dual
 ## Features
 
 - Screenshot of both screens stacked in one picture, or of one screen
-- Recording of one or both screens at up to 120 fps, with device sound, microphone, both or none
+- Recording of one or both screens at up to 120 fps, with device sound, microphone, both or none ([how demanding is it?](docs/recording-performance.md))
 - Your own button combos: press once, twice, three times or hold
 - Choice of resolution and save folder
 - Optionally writes the app and game information into each file, for [Thor Gallery](https://github.com/yizerah/thor-gallery)
