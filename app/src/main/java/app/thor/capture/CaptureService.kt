@@ -33,7 +33,7 @@ class CaptureService : AccessibilityService() {
         combos = Combos::all,
         run = ::perform,
         replay = ::replay,
-        ownsSystem = { !otherToolRunning(this) },
+        ownsSystem = { !otherToolRunning(this) && (it != Button.AYN || Access.hasRoot) },
         after = { delay, block ->
             val task = Runnable(block)
             main.postDelayed(task, delay)
@@ -49,6 +49,7 @@ class CaptureService : AccessibilityService() {
         overlays = Overlays(this)
         capture = Capture(this)
         capture.recover()
+        if (IS_THOR) thread { Access.level() }
         Shizuku.addBinderReceivedListener(shizukuCame)
         registerReceiver(stopRecording, IntentFilter(Capture.STOP), Context.RECEIVER_NOT_EXPORTED)
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -137,12 +138,12 @@ class CaptureService : AccessibilityService() {
             Button.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
             else -> thread {
                 if (held) aynButton(down = true)
-                aynButton(down = false)
+                if (aynButton(down = false) == null) Access.check()
             }
         }
     }
 
-    /** What the system tells AYN's app about its button: held long enough, or let go. */
+    /** What the system tells AYN's app about its button: held long enough, or let go. Only root may say so. */
     private fun aynButton(down: Boolean) =
         Access.exec("am broadcast -a action.tcc.button.key.event -p com.odin.dualscreen.assistant --ez key_action_down $down --ez key_isLongPress $down")
 
@@ -177,7 +178,7 @@ class CaptureService : AccessibilityService() {
             private set
         val running = mutableStateOf(false)
 
-        /** Another button tool that already takes Home and Back for its own combos. */
+        /** Another button tool that already takes Home, Back and AYN for its own combos. */
         fun otherToolRunning(context: Context): Boolean {
             val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
             return "app.wayfinder" in enabled || "app.thor.tools" in enabled

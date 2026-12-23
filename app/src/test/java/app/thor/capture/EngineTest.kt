@@ -292,7 +292,7 @@ class EngineTest {
         pass(1000)
         assertEquals(listOf(AYN), replayed)
         engine.down(AYN)
-        pass(400)
+        pass(800)
         assertTrue(replayedHeld.isEmpty())
         pass(200)
         assertEquals(listOf(AYN), replayedHeld)
@@ -308,6 +308,42 @@ class EngineTest {
         pass(1000)
         engine.up(L1)
         assertTrue(engine.up(AYN))
+        assertEquals(listOf(Action.SHOT), ran)
+        assertTrue(replayed.isEmpty() && replayedHeld.isEmpty())
+    }
+
+    @Test fun aynOverAHeldGameButtonKeepsItsOwnJob() {
+        bind(Action.SHOT to combo(AYN, L1))
+        engine.down(R1)
+        assertFalse(engine.down(AYN))
+        assertFalse(engine.up(AYN))
+        engine.up(R1)
+        engine.down(L1)
+        assertTrue(engine.down(AYN))
+        assertEquals(listOf(Action.SHOT), ran)
+    }
+
+    @Test fun aynTappedThenHeldGivesTheTapBackFirst() {
+        bind(Action.SHOT to combo(AYN, press = Press.DOUBLE))
+        tap(AYN)
+        engine.down(AYN)
+        pass(1000)
+        assertEquals(listOf(AYN), replayed)
+        assertEquals(listOf(AYN), replayedHeld)
+        engine.up(AYN)
+        pass(1000)
+        assertEquals(1, replayed.size)
+        assertTrue(ran.isEmpty())
+    }
+
+    @Test fun aynIsLeftToTheSystemWhenItCannotBeGivenBack() {
+        bind(Action.SHOT to combo(AYN, L1))
+        owns = false
+        assertFalse(engine.down(AYN))
+        pass(1000)
+        assertTrue(engine.down(L1))
+        engine.up(L1)
+        assertFalse(engine.up(AYN))
         assertEquals(listOf(Action.SHOT), ran)
         assertTrue(replayed.isEmpty() && replayedHeld.isEmpty())
     }

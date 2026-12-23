@@ -5,7 +5,7 @@ package app.thor.capture
  *
  * A combo is a set of buttons held together, in any order. A one-time combo of several buttons swallows the
  * last one; tapped and held combos leave the pad buttons to the game. Home, Back and AYN in any combo are
- * swallowed, and [replay] re-emits them when let go unused — unless [ownsSystem] says another tool handles them.
+ * swallowed, and [replay] re-emits them when let go unused — unless [ownsSystem] says that button is not ours to take.
  * AYN has a job of its own for a hold too: [replay] is then told so, while it is still down.
  *
  * [after] runs a block later on the caller's thread and returns its cancel.
@@ -14,7 +14,7 @@ class Engine(
     private val combos: () -> Map<Action, Combo>,
     private val run: (Action) -> Unit,
     private val replay: (Button, held: Boolean) -> Unit,
-    private val ownsSystem: () -> Boolean,
+    private val ownsSystem: (Button) -> Boolean,
     private val after: (Long, () -> Unit) -> () -> Unit,
 ) {
     private val held = LinkedHashSet<Button>()
@@ -23,7 +23,7 @@ class Engine(
     private var alone: Button? = null
         set(value) {
             cancelAlone()
-            cancelAlone = if (value == Button.AYN) after(LONG_MS) { alone = null; replay(value, true) } else ({})
+            cancelAlone = if (value == Button.AYN) after(AYN_MS) { alone = null; settle(); replay(value, true) } else ({})
             field = value
         }
     private var cancelAlone = {}
@@ -47,6 +47,7 @@ class Engine(
 
     /** Swallows everything until [minimum] or more buttons are let go, or B is pressed alone. */
     fun record(minimum: Int = 2, done: ((Set<Button>?) -> Unit)?) {
+        alone = null
         endChord()
         forget()
         this.minimum = minimum
@@ -68,9 +69,9 @@ class Engine(
         val all = combos()
         val complete = all.values.any { it.buttons == held }
         if (complete) start(held.toSet(), all)
-        // Back over a held game button stays the game's (RetroArch's Select + Back)
-        val gameHeld = !complete && button == Button.BACK && held.any { !it.system }
-        val system = button.system && !gameHeld && all.values.any { button in it.buttons } && ownsSystem()
+        // Back or AYN over a held game button keeps its own job (RetroArch's Select + Back)
+        val gameHeld = !complete && button != Button.HOME && held.any { !it.system }
+        val system = button.system && !gameHeld && all.values.any { button in it.buttons } && ownsSystem(button)
         val last = held.size > 1 && all.values.any { it.press == Press.ONCE && it.buttons == held }
         if (!system && !last) return false
         swallowed += button
@@ -183,6 +184,8 @@ class Engine(
 
     companion object {
         const val LONG_MS = 500L
+        /** Leaves time to press the other buttons of a combo. */
+        const val AYN_MS = 900L
         const val GAP_MS = 300L
     }
 }

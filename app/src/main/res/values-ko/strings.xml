@@ -16,7 +16,7 @@
 
     <string name="status_service_on">작동 중</string>
     <string name="status_enable">켜기</string>
-    <string name="status_other_tool">다른 앱이 Home·Back을 사용하고 있어 두 버튼은 그 앱에 맡겨요. 두 번 찍히지 않게 그 앱의 캡처 콤보는 해제해 주세요.</string>
+    <string name="status_other_tool">다른 앱이 Home·Back·AYN 버튼을 사용하고 있어 그 앱에 맡겨요. 두 번 찍히지 않게 그 앱의 캡처 콤보는 해제해 주세요.</string>
 
     <string name="combo_none">지정 안 함</string>
     <string name="combo_clear">해제</string>
