@@ -609,8 +609,9 @@ object Recorder {
         var frames = 0L
         while (true) {
             val end = stop.get()
-            val read = if (device != null) device.read(stereo, 0, stereo.size) / 2 else mic!!.read(mono, 0, FRAMES)
-            if (read < 0) error("audio read $read")
+            val got = device?.read(stereo, 0, stereo.size) ?: mic!!.read(mono, 0, FRAMES)
+            if (got < 0) error("audio read $got")
+            val read = if (device != null) got / 2 else got
             if (mic != null) {
                 val spoken = if (device == null) read else mic.read(mono, 0, read, AudioRecord.READ_NON_BLOCKING)
                 if (device == null) stereo.fill(0)
@@ -618,8 +619,7 @@ object Recorder {
                     stereo[i * 2 + ch] = (stereo[i * 2 + ch] + mono[i]).coerceIn(-32768, 32767).toShort()
                 }
             }
-            val index = codec.dequeueInputBuffer(100_000)
-            if (index < 0) continue
+            val index = codec.dequeueInputBuffer(-1)
             val buffer = codec.getInputBuffer(index)!!.order(ByteOrder.nativeOrder())
             buffer.clear()
             buffer.asShortBuffer().put(stereo, 0, read * 2)
