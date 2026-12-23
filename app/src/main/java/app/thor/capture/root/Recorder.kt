@@ -211,11 +211,10 @@ object Recorder {
         val width = places.maxOf { it.width }
         val height = places.last().bottom
 
-        val (video, rate) = videoEncoder(width, height, fps)
+        val (video, input, rate) = videoEncoder(width, height, fps)
         val muxer = MediaMuxer(output, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val sink = Sink(muxer, if (sound) 2 else 1)
-        val gl = Gl(video.createInputSurface())
-        video.start()
+        val gl = Gl(input)
 
         val thread = HandlerThread("frames").apply { start() }
         val arrived = Semaphore(0)
@@ -316,7 +315,11 @@ object Recorder {
         })
     }
 
-    private fun videoEncoder(width: Int, height: Int, fps: Int): Pair<MediaCodec, Int> {
+    /**
+     * A started encoder, the surface to draw on and the rate: the fastest up to [fps] that the device takes. It can refuse a rate as
+     * late as at the start.
+     */
+    private fun videoEncoder(width: Int, height: Int, fps: Int): Triple<MediaCodec, Surface, Int> {
         var error: Exception? = null
         for (rate in listOf(fps, 60, 45, 30).filter { it <= fps }.distinct()) {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -328,7 +331,9 @@ object Recorder {
             val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
             try {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                return codec to rate
+                val input = codec.createInputSurface()
+                codec.start()
+                return Triple(codec, input, rate)
             } catch (e: Exception) {
                 codec.release()
                 error = e
