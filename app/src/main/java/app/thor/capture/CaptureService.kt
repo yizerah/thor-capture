@@ -16,7 +16,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.mutableStateOf
 import app.thor.capture.core.Prefs
-import app.thor.capture.core.Root
+import app.thor.capture.core.Access
 
 /** Receives button presses for the combos. It asks for no window events, so nothing is watched in the background. */
 class CaptureService : AccessibilityService() {
@@ -42,7 +42,7 @@ class CaptureService : AccessibilityService() {
 
     override fun onServiceConnected() {
         serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS }
-        Root.init(this)
+        Access.init(this)
         Prefs.init(this)
         overlays = Overlays(this)
         capture = Capture(this)

@@ -23,7 +23,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import app.thor.capture.core.Root
+import app.thor.capture.core.Access
 import app.thor.capture.core.inAppLanguage
 import app.thor.capture.ui.CaptureTheme
 import app.thor.capture.ui.NotConfirm
@@ -123,7 +123,7 @@ class Overlays(private val service: CaptureService) {
     fun openPicker() {
         opening = true
         thread {
-            val focused = Root.exec("dumpsys input | grep -m1 FocusedDisplayId")?.substringAfter(':')?.trim()?.toIntOrNull()
+            val focused = Access.exec("dumpsys input | grep -m1 FocusedDisplayId")?.substringAfter(':')?.trim()?.toIntOrNull()
             main.post {
                 if (opening) showPicker(focused ?: Display.DEFAULT_DISPLAY)
                 opening = false

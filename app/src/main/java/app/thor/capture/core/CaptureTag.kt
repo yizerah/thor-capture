@@ -18,8 +18,8 @@ object CaptureTag {
 
     /** [fps]: the rate a recording was encoded for; its average is lower when the screen stood still. [rects]: where the two screens sit in the file, top screen first. */
     fun json(top: Shown?, bottom: Shown?, fps: Int? = null, rects: List<Box>? = null): String {
-        fun app(s: Shown?) = s?.pkg?.takeIf(Root::isPackage)?.let(::text) ?: "null"
-        fun game(s: Shown?) = s?.takeIf { Root.isPackage(it.pkg) }?.game
+        fun app(s: Shown?) = s?.pkg?.takeIf(Access::isPackage)?.let(::text) ?: "null"
+        fun game(s: Shown?) = s?.takeIf { Access.isPackage(it.pkg) }?.game
             ?.let { """{"id":${text(it.id)},"title":${text(it.title)}}""" } ?: "null"
         val rate = fps?.let { ""","fps":$it""" }.orEmpty()
         val places = rects?.joinToString(",", prefix = ""","rects":[""", postfix = "]") { "[${it.text()}]" }.orEmpty()

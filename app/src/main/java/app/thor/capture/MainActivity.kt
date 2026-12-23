@@ -82,9 +82,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.thor.capture.core.Access
 import app.thor.capture.core.Prefs
-import app.thor.capture.core.Root
 import app.thor.capture.core.SaveFolder
+import app.thor.capture.core.Shell
 import app.thor.capture.ui.Accent
 import app.thor.capture.ui.CaptureTheme
 import app.thor.capture.ui.Cell
@@ -105,11 +106,12 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Root.init(this)
+        Access.init(this)
         Prefs.init(this)
         if (savedInstanceState == null && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -128,21 +130,36 @@ private fun Page() {
     // saved: changing the language builds the page again, with its settings still open
     var settings by rememberSaveable { mutableStateOf<Sheet?>(null) }
     val context = LocalContext.current
-    var root by remember { mutableStateOf<Boolean?>(null) }
+    var checked by remember { mutableStateOf(false) }
+    var access by remember { mutableStateOf<Access.Level?>(null) }
+    var shell by remember { mutableStateOf(Shell.State.MISSING) }
     var other by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     // saved: turning the screen builds the page again
     var notThor by rememberSaveable { mutableStateOf(!IS_THOR && !Prefs.flag(NOT_THOR_SEEN, false)) }
     On(Lifecycle.Event.ON_RESUME) { tick++ }
+    DisposableEffect(Unit) {
+        // Shizuku connects a moment after the app starts, and can stop at any time
+        val came = Shizuku.OnBinderReceivedListener { tick++ }
+        val went = Shizuku.OnBinderDeadListener { tick++ }
+        Shizuku.addBinderReceivedListener(came)
+        Shizuku.addBinderDeadListener(went)
+        onDispose {
+            Shizuku.removeBinderReceivedListener(came)
+            Shizuku.removeBinderDeadListener(went)
+        }
+    }
     LaunchedEffect(tick) {
-        root = withContext(Dispatchers.IO) { Root.available() }
+        access = withContext(Dispatchers.IO) { Access.check() }
+        shell = Shell.state(context)
+        checked = true
         other = CaptureService.otherToolRunning(context)
     }
     val running = CaptureService.running.value
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.title), fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
-            if (running && root == true) {
+            if (running && access != null) {
                 Text(stringResource(R.string.status_service_on), fontSize = 14.sp, color = Good, modifier = Modifier.alignByBaseline())
             }
             Spacer(Modifier.weight(1f))
@@ -151,7 +168,7 @@ private fun Page() {
                 Icon(Icons.Filled.Settings, stringResource(R.string.settings), Modifier.size(22.dp))
             }
         }
-        root?.let { rooted -> if (!running || !rooted) Guide(running, rooted) { tick++ } }
+        if (checked && (!running || access == null)) Guide(running, access != null, shell) { tick++ }
         if (other) Notice(stringResource(R.string.status_other_tool))
         val (shots, records) = Action.entries.partition { it in listOf(Action.SHOT, Action.SHOT_TOP, Action.SHOT_BOTTOM) }
         val blocks: @Composable (Modifier) -> Unit = { block ->
@@ -164,6 +181,7 @@ private fun Page() {
             blocks(Modifier.weight(1f).fillMaxHeight())
         }
         NamesRow()
+        if (access == Access.Level.SHELL) Text(stringResource(R.string.capture_info_shell), fontSize = 12.sp, color = Text2)
     }
     recording?.let { ComboRecorder(it) { recording = null } }
     if (notThor) {
@@ -332,22 +350,51 @@ private fun On(event: Lifecycle.Event, action: () -> Unit) {
 
 /** What is missing for the app to be in service, and the way to turn it on. */
 @Composable
-private fun Guide(running: Boolean, rooted: Boolean, changed: () -> Unit) {
+private fun Guide(running: Boolean, access: Boolean, shell: Shell.State, changed: () -> Unit) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Panel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!running) Text(stringResource(R.string.guide_access), fontSize = 14.sp)
-        if (!rooted) Text(stringResource(R.string.guide_root), fontSize = 14.sp)
         if (!running) {
             Cell({
-                if (!rooted) context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                if (!access) context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 else thread {
                     enable(context.applicationContext)
                     changed()
                 }
             }, Modifier.fillMaxWidth().height(48.dp)) {
-                Text(stringResource(if (rooted) R.string.status_enable else R.string.open_accessibility), fontSize = 14.sp)
+                Text(stringResource(if (access) R.string.status_enable else R.string.open_accessibility), fontSize = 14.sp)
             }
         }
+        if (!access) {
+            if (IS_THOR) Text(stringResource(R.string.guide_root), fontSize = 14.sp)
+            ShellGuide(shell)
+        }
+    }
+}
+
+/** The next step towards recording through Shizuku. */
+@Composable
+private fun ShellGuide(shell: Shell.State) {
+    val context = LocalContext.current
+    val links = LocalUriHandler.current
+    fun open() = context.packageManager.getLaunchIntentForPackage(Shell.APP)?.let(context::startActivity)
+    val (text, button) = when (shell) {
+        Shell.State.MISSING -> R.string.guide_shizuku_missing to R.string.shizuku_install
+        Shell.State.STOPPED -> R.string.guide_shizuku_stopped to R.string.shizuku_open
+        else -> R.string.guide_shizuku_allow to R.string.shizuku_allow
+    }
+    Text(stringResource(text), fontSize = 14.sp)
+    Cell({
+        runCatching {
+            when {
+                shell == Shell.State.MISSING -> links.openUri(SHIZUKU)
+                // once refused for good, Shizuku asks no more: only its own list can allow it
+                shell == Shell.State.STOPPED || Shizuku.shouldShowRequestPermissionRationale() -> open()
+                else -> Shizuku.requestPermission(0)
+            }
+        }
+    }, Modifier.fillMaxWidth().height(48.dp)) {
+        Text(stringResource(button), fontSize = 14.sp)
     }
 }
 
@@ -395,6 +442,7 @@ private const val TWO_COLUMNS = 720
 private const val NOT_THOR_SEEN = "not_thor_seen"
 private val IS_THOR = Build.MANUFACTURER.equals("AYN", ignoreCase = true) && Build.MODEL.contains("Thor", ignoreCase = true)
 private const val STORAGE = "com.android.externalstorage.documents"
+private const val SHIZUKU = "https://shizuku.rikka.app/download/"
 private const val GALLERY = "https://github.com/yizerah/thor-gallery"
 private const val SERVICES = "enabled_accessibility_services"
 
@@ -403,5 +451,5 @@ private fun enable(context: Context) {
     val mine = ComponentName(context, CaptureService::class.java).flattenToString()
     val current = android.provider.Settings.Secure.getString(context.contentResolver, SERVICES).orEmpty().split(':').filter { it.isNotBlank() && it != mine }
     val next = (current + mine).joinToString(":")
-    if ('\'' !in next) Root.exec("settings put secure $SERVICES '$next'; settings put secure accessibility_enabled 1")
+    if ('\'' !in next) Access.exec("settings put secure $SERVICES '$next'; settings put secure accessibility_enabled 1")
 }

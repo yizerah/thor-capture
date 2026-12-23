@@ -1,0 +1,69 @@
+package app.thor.capture.core
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import app.thor.capture.root.Recorder
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.system.exitProcess
+import rikka.shizuku.Shizuku
+
+/** Runs a program and returns what it prints. */
+internal fun run(vararg program: String): String =
+    ProcessBuilder(*program).start().also { it.outputStream.close() }.inputStream.bufferedReader().readText()
+
+/** Started by Shizuku in a process of its own, as the adb shell. */
+class ShellService : IShell.Stub() {
+    override fun destroy() = exitProcess(0)
+    override fun exec(command: String) = run("sh", "-c", command)
+    override fun record(link: ParcelFileDescriptor, args: String) = Recorder.serve(link, args)
+}
+
+/** The adb shell, lent by the Shizuku app when there is no root. */
+object Shell {
+    const val APP = "moe.shizuku.privileged.api"
+
+    enum class State { MISSING, STOPPED, NOT_ALLOWED, READY }
+
+    private var commands: IShell? = null
+
+    fun state(context: Context): State = when {
+        ready() -> State.READY
+        Shizuku.pingBinder() -> State.NOT_ALLOWED
+        runCatching { context.packageManager.getPackageInfo(APP, 0) }.isSuccess -> State.STOPPED
+        else -> State.MISSING
+    }
+
+    fun ready() = runCatching {
+        Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+
+    @Synchronized
+    fun exec(context: Context, command: String): String? = runCatching {
+        val shell = commands?.takeIf { it.asBinder().pingBinder() } ?: start(context, "shell", "shell", outlives = false).also { commands = it }
+        shell.exec(command)
+    }.getOrNull()
+
+    /** Runs the recorder on [link], in a process that finishes the file even when this app is killed and then ends itself. */
+    fun record(context: Context, link: ParcelFileDescriptor, args: String) =
+        start(context, "record", "record-${System.nanoTime()}", outlives = true).record(link, args)
+
+    private fun start(context: Context, name: String, tag: String, outlives: Boolean): IShell {
+        val started = CompletableFuture<IShell>()
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                started.complete(IShell.Stub.asInterface(binder))
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) {}
+        }
+        val service = Shizuku.UserServiceArgs(ComponentName(context, ShellService::class.java)).processNameSuffix(name).tag(tag).daemon(outlives)
+        Shizuku.bindUserService(service, connection)
+        return runCatching { started.get(10, TimeUnit.SECONDS) }
+            .onFailure { Shizuku.unbindUserService(service, connection, true) }.getOrThrow()
+    }
+}
