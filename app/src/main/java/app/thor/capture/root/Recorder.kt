@@ -89,6 +89,9 @@ internal class Pace(private val frame: Long) {
 internal fun pictureTime(copied: Long, now: Long, last: Long) =
     maxOf(if (abs(now - copied) < 1_000_000_000L) copied else now, last + 1_000_000L)
 
+/** The screen whose copy gives the picture its time: of the [new] ones the first that was new [before] too, so a screen in motion stays even. */
+internal fun <T> leading(new: List<T>, before: List<T>) = new.firstOrNull { it in before } ?: new.first()
+
 /**
  * Screen recorder, run as root or as the adb shell: mirrors one or both screens, stacks them, and writes an MP4.
  *
@@ -245,6 +248,7 @@ object Recorder {
             gl.draw(sources, shown)
         }
         var checked = System.nanoTime()
+        var before = emptyList<Source>()
         guard {
             while (!stop.get()) {
                 arrived.drainPermits()
@@ -266,8 +270,8 @@ object Recorder {
                     repeat(count) { source.texture.updateTexImage() }
                     count > 0
                 }
-                // the screens are copied at different times, and always taking the first one's keeps its motion even
-                draw(new.first().texture.timestamp)
+                draw(leading(new, before).texture.timestamp)
+                before = new
                 pace.drawn(now)
             }
             // a still picture sends no new frames: draw at the end so the video lasts as long as the sound, and twice,

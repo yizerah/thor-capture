@@ -2,6 +2,7 @@ package app.thor.capture
 
 import app.thor.capture.root.Pace
 import app.thor.capture.root.landscapeRotation
+import app.thor.capture.root.leading
 import app.thor.capture.root.pictureTime
 import app.thor.capture.root.quarterTurns
 import app.thor.capture.root.sameShape
@@ -73,6 +74,7 @@ class RecorderTest {
         val drawn = List(every.size) { mutableListOf<Long>() }
         var now = 1_000_000_000L
         var shown = 0L
+        var before = emptyList<Int>()
         while (true) {
             val arrived = pictures.mapIndexed { s, all -> (taken[s] until all.size).firstOrNull { all[it] > now } ?: all.size }
             val wait = pace.wait(now, arrived.indices.any { arrived[it] > taken[it] })
@@ -83,7 +85,8 @@ class RecorderTest {
             }
             val fresh = every.indices.filter { arrived[it] > taken[it] }
             fresh.forEach { taken[it] = arrived[it] }
-            shown = pictureTime(fresh.first().let { pictures[it][taken[it] - 1] }, now, shown)
+            shown = pictureTime(leading(fresh, before).let { pictures[it][taken[it] - 1] }, now, shown)
+            before = fresh
             fresh.forEach { drawn[it] += shown }
             pace.drawn(now)
         }
@@ -107,9 +110,11 @@ class RecorderTest {
 
     @Test fun aSlowerScreenDoesNotShakeTheOther() {
         for ((hz, fps) in listOf(60.0 to 60, 120.0 to 120)) for (behind in listOf(800_000L, 3_000_000L, 5_000_000L)) {
-            val gaps = recorded(hz, fps, 1, 2, behind = behind)[0].gaps()
-            assertEquals("$hz Hz, $behind ns, shortest", 1000 / hz, gaps.min(), 200 / hz)
-            assertEquals("$hz Hz, $behind ns, longest", 1000 / hz, gaps.max(), 200 / hz)
+            for ((faster, every) in listOf(intArrayOf(1, 2), intArrayOf(2, 1), intArrayOf(9, 1)).map { it.indexOf(1) to it }) {
+                val gaps = recorded(hz, fps, *every, behind = behind)[faster].gaps().drop(2)
+                assertEquals("$hz Hz, $behind ns, ${every.toList()}, shortest", 1000 / hz, gaps.min(), 200 / hz)
+                assertEquals("$hz Hz, $behind ns, ${every.toList()}, longest", 1000 / hz, gaps.max(), 200 / hz)
+            }
         }
     }
 }
