@@ -17,6 +17,7 @@ import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.mutableStateOf
 import app.thor.capture.core.Access
 import app.thor.capture.core.Prefs
+import app.thor.capture.core.inAppLanguage
 import kotlin.concurrent.thread
 import rikka.shizuku.Shizuku
 
@@ -171,7 +172,9 @@ class CaptureService : AccessibilityService() {
 
     fun say(text: String) = overlays.pill(text)
 
-    fun say(text: Int) = say(getString(text))
+    fun say(id: Int) = say(text(id))
+
+    fun text(id: Int, vararg args: Any): String = inAppLanguage().getString(id, *args)
 
     companion object {
         var instance: CaptureService? = null
