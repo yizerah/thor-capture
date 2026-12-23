@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.util.Log
@@ -37,6 +38,7 @@ import app.thor.capture.core.SaveFolder
 import app.thor.capture.core.bottom
 import app.thor.capture.core.stack
 import app.thor.capture.core.top
+import app.thor.capture.core.topMaxHz
 import app.thor.capture.root.GameTool
 import app.thor.capture.root.upsideDown
 import java.io.ByteArrayOutputStream
@@ -53,8 +55,17 @@ import kotlin.math.roundToInt
 fun frameRate(wanted: Int, target: Target, topHz: Float) =
     if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
 
-/** The show_touches value to put back: the one still saved by an earlier recording (the live 1 is ours), else the current setting, else 0. */
-fun touchesToRemember(waiting: String, current: String?) = waiting.ifEmpty { current?.toIntOrNull()?.toString() ?: "0" }
+/** A system setting changed while recording. Its own value waits under [kept], on disk, so a killed process still puts it back. */
+private enum class Borrowed(val setting: String, val kept: String) {
+    TOUCHES("show_touches", "touches_before"),
+    MIN_HZ("min_refresh_rate", "min_hz_before"),
+    PEAK_HZ("peak_refresh_rate", "peak_hz_before"),
+}
+
+private val NUMBER = Regex("[0-9.]+")
+
+/** The value to put back: the one still saved by an earlier recording (the live one is ours), else the current one, else "null" for none. */
+fun toRemember(waiting: String, current: String) = waiting.ifEmpty { current.takeIf(NUMBER::matches) ?: "null" }
 
 /** Screenshots and screen recordings. */
 class Capture(private val service: CaptureService) {
@@ -248,15 +259,10 @@ class Capture(private val service: CaptureService) {
         ) ?: error("MediaStore")
         var saved = false
         try {
-            if (Prefs.flag("record_touches", false)) {
-                // remembered on disk so a killed process still puts it back
-                Prefs.set(TOUCHES, touchesToRemember(Prefs.text(TOUCHES, ""), Access.exec("settings get system show_touches")))
-                Access.exec("settings put system show_touches 1")
-            }
+            if (Prefs.flag("record_touches", false)) borrow(Borrowed.TOUCHES, 1)
+            val fps = rate(target)
             val socket = "${service.packageName}.record"
             LocalServerSocket(socket).use { server ->
-                val top = displays.top()?.let(displays::getDisplay)?.refreshRate ?: 60f
-                val fps = frameRate(Prefs.text("record_fps", "30").toIntOrNull() ?: 30, target, top)
                 val uid = Access.record(
                     socket,
                     "${Process.myUid()} ${ids.joinToString(",")} ${Prefs.text("record_audio", "device")} $fps ${Prefs.text("record_size", "0")}",
@@ -306,7 +312,7 @@ class Capture(private val service: CaptureService) {
                 }
             }
         } finally {
-            restoreTouches()
+            putBack()
             if (!saved) service.contentResolver.delete(uri, null, null)
         }
     }
@@ -324,17 +330,37 @@ class Capture(private val service: CaptureService) {
         return known + reason.removePrefix(key)
     }
 
-    private fun restoreTouches() {
-        val before = Prefs.text(TOUCHES, "")
-        if (before.isEmpty()) return
-        if (Access.exec("settings put system show_touches ${before.toIntOrNull() ?: 0}") != null) Prefs.set(TOUCHES, "")
+    /** The frame rate to record at. The top screen is first made to run that fast if it can. */
+    private fun rate(target: Target): Int {
+        val wanted = Prefs.text("record_fps", "30").toIntOrNull() ?: 30
+        fun now() = frameRate(wanted, target, displays.top()?.let(displays::getDisplay)?.refreshRate ?: 60f)
+        if (now() < frameRate(wanted, target, displays.topMaxHz())) {
+            borrow(Borrowed.MIN_HZ, wanted)
+            borrow(Borrowed.PEAK_HZ, wanted)
+            val end = SystemClock.uptimeMillis() + HZ_WAIT
+            while (now() < wanted && SystemClock.uptimeMillis() < end) Thread.sleep(50)
+        }
+        return now()
     }
 
-    /** After the app was killed: puts the touch setting back and publishes a recording the recorder finished. */
+    private fun borrow(what: Borrowed, value: Int) {
+        val current = Access.exec("settings get system ${what.setting}") ?: return
+        Prefs.set(what.kept, toRemember(Prefs.text(what.kept, ""), current))
+        Access.exec("settings put system ${what.setting} $value")
+    }
+
+    private fun putBack() = Borrowed.entries.forEach {
+        val before = Prefs.text(it.kept, "")
+        if (before.isEmpty()) return@forEach
+        val command = if (before.matches(NUMBER)) "put system ${it.setting} $before" else "delete system ${it.setting}"
+        if (Access.exec("settings $command") != null) Prefs.set(it.kept, "")
+    }
+
+    /** After the app was killed: puts the borrowed settings back and publishes a recording the recorder finished. */
     fun recover() {
         service.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
         thread {
-            restoreTouches()
+            putBack()
             // the recorder may still be finishing its file, and after a boot the media storage may not be there yet
             var retries = 0
             while (!publishFinished() && ++retries <= RETRIES) Thread.sleep(RETRY_WAIT)
@@ -399,7 +425,7 @@ class Capture(private val service: CaptureService) {
         private const val CHANNEL = "record"
         private const val NOTIFICATION = 1
         private const val SAVED = 2
-        private const val TOUCHES = "touches_before"
+        private const val HZ_WAIT = 2_000L
         private const val RETRIES = 4
         private const val RETRY_WAIT = 15_000L
         /** The quick panels AYN and Retroid put over an app. */
