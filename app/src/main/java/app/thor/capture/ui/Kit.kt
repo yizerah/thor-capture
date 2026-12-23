@@ -254,8 +254,8 @@ fun Modal(title: String, onClose: () -> Unit, close: Int = R.string.combo_cancel
                     input.requestInputMode(InputMode.Keyboard)
                     runCatching { focus.requestFocus() }
                 }
-                LaunchedEffect(input.inputMode) {
-                    // a touch took the focus away: the controller starts over in here
+                LaunchedEffect(input.inputMode, focused) {
+                    // a touch, or a button that is gone, took the focus along: the controller starts over in here
                     if (input.inputMode == InputMode.Keyboard && !focused) runCatching { focus.requestFocus() }
                 }
             }
