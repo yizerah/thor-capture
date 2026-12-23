@@ -26,10 +26,11 @@ object Prefs {
 
     fun set(key: String, value: Boolean) = edit { putBoolean(key, value) }
 
-    fun set(key: String, value: String) = edit { putString(key, value) }
+    /** [now]: on disk before this returns. */
+    fun set(key: String, value: String, now: Boolean = false) = edit(now) { putString(key, value) }
 
-    private fun edit(change: SharedPreferences.Editor.() -> Unit) {
-        store.edit().apply(change).apply()
+    private fun edit(now: Boolean = false, change: SharedPreferences.Editor.() -> Unit) {
+        store.edit().apply(change).run { if (now) commit() else apply() }
         version.intValue++
     }
 }

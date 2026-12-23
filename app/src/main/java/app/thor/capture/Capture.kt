@@ -23,7 +23,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.DisplayMetrics
 import android.util.Log
@@ -51,7 +50,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
-/** Above 60 only when the top screen runs at 120 Hz; the bottom panel is really 60 Hz. */
+/** Above 60 only when the top screen can run at 120 Hz; the bottom panel is really 60 Hz. */
 fun frameRate(wanted: Int, target: Target, topHz: Float) =
     if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
 
@@ -61,6 +60,9 @@ private enum class Borrowed(val setting: String, val kept: String) {
     MIN_HZ("min_refresh_rate", "min_hz_before"),
     PEAK_HZ("peak_refresh_rate", "peak_hz_before"),
 }
+
+/** Held throughout: a recording may start while an earlier one is still being put back. */
+private val borrowing = Any()
 
 /** What `settings get` prints: "null" when the setting is not there. */
 private val VALUE = Regex("[0-9.]+|Infinity|null")
@@ -248,6 +250,7 @@ class Capture(private val service: CaptureService) {
             recorder = null
             recording = null
             service.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
+            putBack()
         }
     }
 
@@ -261,7 +264,7 @@ class Capture(private val service: CaptureService) {
         var saved = false
         try {
             if (Prefs.flag("record_touches", false)) borrow(Borrowed.TOUCHES, 1)
-            val fps = rate(target)
+            val fps = frameRate(Prefs.text("record_fps", "30").toIntOrNull() ?: 30, target, displays.topMaxHz())
             val socket = "${service.packageName}.record"
             LocalServerSocket(socket).use { server ->
                 val uid = Access.record(
@@ -296,6 +299,7 @@ class Capture(private val service: CaptureService) {
                         // kept off the screen being recorded when only one is
                         service.overlays.pill(service.getString(R.string.msg_recording), if (target == Target.BOTTOM) displays.top() else null)
                         tag = tag(ids, fps)
+                        if (fps != null && fps > 60) quicken(fps)
                         line = replies.readLine() ?: error("recorder ended")
                     }
                     if (!line.startsWith("SAVED")) error(words(line.removePrefix("ERR ")))
@@ -313,7 +317,6 @@ class Capture(private val service: CaptureService) {
                 }
             }
         } finally {
-            putBack()
             if (!saved) service.contentResolver.delete(uri, null, null)
         }
     }
@@ -331,35 +334,33 @@ class Capture(private val service: CaptureService) {
         return known + reason.removePrefix(key)
     }
 
-    /** The frame rate to record at. The top screen is first made to run that fast if it can. */
-    private fun rate(target: Target): Int {
-        val wanted = Prefs.text("record_fps", "30").toIntOrNull() ?: 30
-        fun now() = frameRate(wanted, target, displays.top()?.let(displays::getDisplay)?.refreshRate ?: 60f)
-        if (now() < frameRate(wanted, target, displays.topMaxHz())) {
-            borrow(Borrowed.MIN_HZ, wanted)
-            borrow(Borrowed.PEAK_HZ, wanted)
-            val end = SystemClock.uptimeMillis() + HZ_WAIT
-            while (now() < wanted && SystemClock.uptimeMillis() < end) Thread.sleep(50)
-        }
-        return now()
+    /** Makes the top screen run at [hz]; a still one does so once it moves. */
+    private fun quicken(hz: Int) = synchronized(borrowing) {
+        val least = Access.exec("settings get system ${Borrowed.MIN_HZ.setting}")?.toFloatOrNull() ?: 0f
+        if (least < hz) listOf(Borrowed.MIN_HZ, Borrowed.PEAK_HZ).forEach { borrow(it, hz) }
     }
 
-    // both hold the lock throughout: a recording may start while an earlier one is still being put back
     private fun borrow(what: Borrowed, value: Int) {
-        synchronized(Access) {
+        synchronized(borrowing) {
             val before = toRemember(Prefs.text(what.kept, ""), Access.exec("settings get system ${what.setting}")) ?: return
-            Prefs.set(what.kept, before)
-            Access.exec("settings put system ${what.setting} $value")
+            Prefs.set(what.kept, before, now = true)
+            put(what, value.toString())
         }
     }
 
-    private fun putBack() = Borrowed.entries.forEach {
-        synchronized(Access) {
+    private fun putBack() = synchronized(borrowing) {
+        Borrowed.entries.forEach {
             val before = Prefs.text(it.kept, "")
-            if (before.isEmpty()) return@forEach
-            val command = if (before == "null") "delete system ${it.setting}" else "put system ${it.setting} $before"
-            if (Access.exec("settings $command") != null) Prefs.set(it.kept, "")
+            if (before.isNotEmpty() && put(it, before)) Prefs.set(it.kept, "")
         }
+    }
+
+    private fun put(what: Borrowed, value: String): Boolean {
+        val command = if (value == "null") "delete system ${what.setting}" else "put system ${what.setting} $value"
+        val done = Access.exec("settings $command") != null
+        // a new rate turns the Thor's bottom screen dark for half a second, and another one meanwhile leaves it dark
+        if (done && what != Borrowed.TOUCHES) Thread.sleep(HZ_GAP)
+        return done
     }
 
     /** After the app was killed: puts the borrowed settings back and publishes a recording the recorder finished. */
@@ -431,7 +432,7 @@ class Capture(private val service: CaptureService) {
         private const val CHANNEL = "record"
         private const val NOTIFICATION = 1
         private const val SAVED = 2
-        private const val HZ_WAIT = 2_000L
+        private const val HZ_GAP = 1_000L
         private const val RETRIES = 4
         private const val RETRY_WAIT = 15_000L
         /** The quick panels AYN and Retroid put over an app. */
