@@ -11,6 +11,9 @@ fun DisplayManager.top(): Int? = if (MAIN_IS_BELOW) second() else Display.DEFAUL
 
 fun DisplayManager.bottom(): Int? = if (MAIN_IS_BELOW) Display.DEFAULT_DISPLAY else second()
 
+/** The fastest the top screen can run, whatever it runs at now. */
+fun DisplayManager.topMaxHz(): Float = top()?.let(::getDisplay)?.supportedModes?.maxOf { it.refreshRate } ?: 60f
+
 private fun DisplayManager.second(): Int? {
     val others = displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
     return (others.firstOrNull { it.flags and Display.FLAG_PRESENTATION != 0 } ?: others.firstOrNull())?.displayId
