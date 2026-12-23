@@ -214,7 +214,7 @@ object Recorder {
         val sources = screens.zip(places) { screen, at ->
             Source(screen, gl.texture(), Rect(at.left, height - at.bottom, at.right, height - at.top), Handler(thread.looper), arrived)
         }
-        val mirrors = sources.map { if (Build.VERSION.SDK_INT >= 34) DisplayMirror(it, context, scale, rate) else LayerMirror(it) }
+        val mirrors = sources.map { if (Build.VERSION.SDK_INT >= 34) DisplayMirror(it, context, scale) else LayerMirror(it) }
 
         // a turned screen keeps its place in the picture and shows turned
         // asked for rather than listened to: the first Android 14 never tells this process that a display changed
@@ -415,10 +415,11 @@ object Recorder {
 
     /**
      * Android 14 and later: a virtual display that mirrors the screen. It always shows the screen upright and adds bars when the
-     * shape differs, so it takes the screen's own shape and the drawing turns it.
+     * shape differs, so it takes the screen's own shape and the drawing turns it. No refresh rate is requested: the mirror would then
+     * copy only at fixed refreshes and miss the pictures of a game that draws at the others.
      */
     @RequiresApi(34)
-    private class DisplayMirror(private val source: Source, context: Context, private val scale: Float, fps: Int) : Mirror {
+    private class DisplayMirror(private val source: Source, context: Context, private val scale: Float) : Mirror {
         private fun scaled(v: Int) = (v * scale).roundToInt()
 
         private val display = source.screen.let { screen ->
@@ -426,9 +427,6 @@ object Recorder {
             val config = VirtualDisplayConfig.Builder("thor-capture-record", scaled(screen.width), scaled(screen.height), DENSITY)
                 .setFlags(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)
                 .setSurface(Surface(source.texture))
-            // asked for only to save work, the drawing keeps to the rate anyway: on Android 14 it can restart the whole system, and
-            // above 60 the mirror would stay at the rate the screen has now, before the app has made it faster
-            if (Build.VERSION.SDK_INT > 34 && fps <= 60) config.setRequestedRefreshRate(fps.toFloat())
             config.javaClass.getMethod("setDisplayIdToMirror", Int::class.javaPrimitiveType).invoke(config, screen.id)
             context.getSystemService(DisplayManager::class.java).createVirtualDisplay(config.build()) ?: error("virtual display")
         }
