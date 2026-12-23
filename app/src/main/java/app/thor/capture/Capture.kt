@@ -247,7 +247,7 @@ class Capture(private val service: CaptureService) {
         thread(name = "record") {
             runCatching { session(target, ids) }
                 .onFailure {
-                    val text = service.getString(R.string.msg_record_failed, it.message ?: it.javaClass.simpleName)
+                    val text = service.text(R.string.msg_record_failed, it.message ?: it.javaClass.simpleName)
                     service.say(text)
                     notifyEnded(text)
                 }
@@ -259,7 +259,7 @@ class Capture(private val service: CaptureService) {
     }
 
     private fun session(target: Target, ids: List<Int>) {
-        if (Access.confirm() == null) error(service.getString(R.string.msg_no_access))
+        if (Access.confirm() == null) error(service.text(R.string.msg_no_access))
         val folder = SaveFolder.RECORD.picked
         val uri = row(
             MediaStore.Video.Media.getContentUri(SaveFolder.volume(folder)), name(target, "mp4"), "video/mp4",
@@ -301,7 +301,7 @@ class Capture(private val service: CaptureService) {
                         notifyRecording()
                         if (stopWanted) stop()
                         // kept off the screen being recorded when only one is
-                        service.overlays.pill(service.getString(R.string.msg_recording), if (target == Target.BOTTOM) displays.top() else null)
+                        service.overlays.pill(service.text(R.string.msg_recording), if (target == Target.BOTTOM) displays.top() else null)
                         tag = tag(ids, fps)
                         if (fps != null && fps > 60) quicken(fps)
                         line = replies.readLine() ?: error("recorder ended")
@@ -313,8 +313,8 @@ class Capture(private val service: CaptureService) {
                     publish(uri)
                     saved = true
                     val reason = line.removePrefix("SAVED").trim()
-                    val text = if (reason.isEmpty()) service.getString(R.string.msg_record_saved)
-                        else service.getString(R.string.msg_record_stopped, words(reason))
+                    val text = if (reason.isEmpty()) service.text(R.string.msg_record_saved)
+                        else service.text(R.string.msg_record_stopped, words(reason))
                     service.say(text)
                     notifyEnded(text, uri)
                 }
@@ -328,10 +328,10 @@ class Capture(private val service: CaptureService) {
     private fun words(reason: String): String {
         val key = reason.substringBefore(": ")
         val known = when (key) {
-            "screen_off" -> service.getString(R.string.reason_screen_off)
-            "resized" -> service.getString(R.string.reason_resized)
-            "storage" -> service.getString(R.string.reason_storage)
-            "shizuku" -> service.getString(R.string.reason_shizuku)
+            "screen_off" -> service.text(R.string.reason_screen_off)
+            "resized" -> service.text(R.string.reason_resized)
+            "storage" -> service.text(R.string.reason_storage)
+            "shizuku" -> service.text(R.string.reason_shizuku)
             else -> return reason
         }
         return known + reason.removePrefix(key)
@@ -406,17 +406,17 @@ class Capture(private val service: CaptureService) {
     }
 
     private fun notifications(): NotificationManager = service.getSystemService(NotificationManager::class.java).also {
-        it.createNotificationChannel(NotificationChannel(CHANNEL, service.getString(R.string.record_options), NotificationManager.IMPORTANCE_LOW))
+        it.createNotificationChannel(NotificationChannel(CHANNEL, service.text(R.string.record_options), NotificationManager.IMPORTANCE_LOW))
     }
 
     private fun notifyRecording() {
         val stop = PendingIntent.getBroadcast(service, 0, Intent(STOP).setPackage(service.packageName), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(service, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_recording)
-            .setContentTitle(service.getString(R.string.notif_recording))
+            .setContentTitle(service.text(R.string.notif_recording))
             .setUsesChronometer(true)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, service.getString(R.string.notif_stop), stop).build())
+            .addAction(Notification.Action.Builder(null, service.text(R.string.notif_stop), stop).build())
             .build()
         notifications().notify(NOTIFICATION, notification)
     }
