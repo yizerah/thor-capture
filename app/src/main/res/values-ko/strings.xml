@@ -16,12 +16,12 @@
 
     <string name="status_service_on">작동 중</string>
     <string name="status_enable">켜기</string>
-    <string name="status_other_tool">다른 앱이 Home·Back을 사용하고 있어 두 버튼은 그 앱에 맡겨요. 두 번 찍히지 않게 그 앱의 캡처 콤보는 해제해 주세요.</string>
+    <string name="status_other_tool">다른 앱이 Home·Back·AYN 버튼을 사용하고 있어 그 앱에 맡겨요. 두 번 찍히지 않게 그 앱의 캡처 콤보는 해제해 주세요.</string>
 
     <string name="combo_none">지정 안 함</string>
     <string name="combo_clear">해제</string>
     <string name="combo_press">버튼 두 개 이상을 함께 누른 뒤 떼세요</string>
-    <string name="combo_help_anbernic">, Anbernic 버튼</string>
+    <string name="combo_help_mark">, %1$s 버튼</string>
     <string name="combo_help">## 버튼 조합\n- 버튼 순서는 **상관없어요**.\n- **한 번**: 마지막 버튼은 게임에 전달되지 않아요.\n- **두 번·세 번·길게**: 패드 버튼이 게임에도 전달돼요.\n- **쓸 수 있는 버튼**: Home, Back, A, B, X, Y, L1, R1, L2, R2, L3, R3, Select, Start%1$s\n- 십자키와 스틱은 **안 돼요**.\n- **B**만 눌렀다 떼면 취소돼요.</string>
     <string name="combo_cancel">취소</string>
 

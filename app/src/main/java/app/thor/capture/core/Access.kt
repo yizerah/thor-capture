@@ -34,10 +34,13 @@ object Access {
         return level()
     }
 
+    /** By what the last look found, so it does not block. */
+    val hasRoot get() = root != null || Shell.isRoot()
+
     /** Looks for root only the first time. */
     fun level(): Level? = when {
         !checked -> check()
-        root != null || Shell.isRoot() -> Level.ROOT
+        hasRoot -> Level.ROOT
         Shell.ready() -> Level.SHELL
         else -> null
     }

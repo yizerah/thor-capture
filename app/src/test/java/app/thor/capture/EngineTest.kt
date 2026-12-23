@@ -2,6 +2,7 @@ package app.thor.capture
 
 import app.thor.capture.Button.A
 import app.thor.capture.Button.ANBERNIC
+import app.thor.capture.Button.AYN
 import app.thor.capture.Button.B
 import app.thor.capture.Button.BACK
 import app.thor.capture.Button.HOME
@@ -20,10 +21,11 @@ class EngineTest {
     private var combos = mapOf<Action, Combo>()
     private val ran = mutableListOf<Action>()
     private val replayed = mutableListOf<Button>()
+    private val replayedHeld = mutableListOf<Button>()
     private var owns = true
     private var now = 0L
     private val timers = mutableListOf<Pair<Long, () -> Unit>>()
-    private val engine = Engine({ combos }, { ran += it }, { replayed += it }, { owns }) { delay, block ->
+    private val engine = Engine({ combos }, { ran += it }, { button, held -> (if (held) replayedHeld else replayed) += button }, { owns }) { delay, block ->
         val timer = now + delay to block
         timers += timer
         val cancel = { timers.remove(timer); Unit }
@@ -280,6 +282,79 @@ class EngineTest {
         engine.up(HOME)
         assertEquals(listOf(Action.SHOT), ran)
         assertEquals(1, replayed.size)
+    }
+
+    @Test fun aynKeepsItsTapAndItsHoldWhenPressedAlone() {
+        bind(Action.SHOT to combo(AYN, L1))
+        assertTrue(engine.down(AYN))
+        pass(400)
+        assertTrue(engine.up(AYN))
+        pass(1000)
+        assertEquals(listOf(AYN), replayed)
+        engine.down(AYN)
+        pass(800)
+        assertTrue(replayedHeld.isEmpty())
+        pass(200)
+        assertEquals(listOf(AYN), replayedHeld)
+        assertTrue(engine.up(AYN))
+        assertEquals(1, replayed.size)
+        assertTrue(ran.isEmpty())
+    }
+
+    @Test fun aynInAComboDoesNothingElse() {
+        bind(Action.SHOT to combo(AYN, L1))
+        engine.down(AYN)
+        assertTrue(engine.down(L1))
+        pass(1000)
+        engine.up(L1)
+        assertTrue(engine.up(AYN))
+        assertEquals(listOf(Action.SHOT), ran)
+        assertTrue(replayed.isEmpty() && replayedHeld.isEmpty())
+    }
+
+    @Test fun aynOverAHeldGameButtonKeepsItsOwnJob() {
+        bind(Action.SHOT to combo(AYN, L1))
+        engine.down(R1)
+        assertFalse(engine.down(AYN))
+        assertFalse(engine.up(AYN))
+        engine.up(R1)
+        engine.down(L1)
+        assertTrue(engine.down(AYN))
+        assertEquals(listOf(Action.SHOT), ran)
+    }
+
+    @Test fun aynTappedThenHeldGivesTheTapBackFirst() {
+        bind(Action.SHOT to combo(AYN, press = Press.DOUBLE))
+        tap(AYN)
+        engine.down(AYN)
+        pass(1000)
+        assertEquals(listOf(AYN), replayed)
+        assertEquals(listOf(AYN), replayedHeld)
+        engine.up(AYN)
+        pass(1000)
+        assertEquals(1, replayed.size)
+        assertTrue(ran.isEmpty())
+    }
+
+    @Test fun aynIsLeftToTheSystemWhenItCannotBeGivenBack() {
+        bind(Action.SHOT to combo(AYN, L1))
+        owns = false
+        assertFalse(engine.down(AYN))
+        pass(1000)
+        assertTrue(engine.down(L1))
+        engine.up(L1)
+        assertFalse(engine.up(AYN))
+        assertEquals(listOf(Action.SHOT), ran)
+        assertTrue(replayed.isEmpty() && replayedHeld.isEmpty())
+    }
+
+    @Test fun longAynRunsInPlaceOfItsHold() {
+        bind(Action.SHOT to combo(AYN, press = Press.LONG))
+        engine.down(AYN)
+        pass(600)
+        engine.up(AYN)
+        assertEquals(listOf(Action.SHOT), ran)
+        assertTrue(replayed.isEmpty() && replayedHeld.isEmpty())
     }
 
     @Test fun homeIsLeftToAnotherTool() {
