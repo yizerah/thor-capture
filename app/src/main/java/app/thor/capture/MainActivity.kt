@@ -167,7 +167,7 @@ private fun Page() {
                 Text(stringResource(R.string.status_service_on), fontSize = 14.sp, color = Good, modifier = Modifier.alignByBaseline())
             }
             Spacer(Modifier.weight(1f))
-            Help(R.string.combo_help)
+            Help(stringResource(R.string.combo_help, if (Build.MODEL == "RG DDS") stringResource(R.string.combo_help_anbernic) else ""))
             Cell({ settings = Sheet.APP }, Modifier.size(40.dp)) {
                 Icon(Icons.Filled.Settings, stringResource(R.string.settings), Modifier.size(22.dp))
             }
@@ -279,7 +279,7 @@ private fun Block(title: Int, actions: List<Action>, modifier: Modifier, onSetti
 
 /** A round i that shows [text] in a bubble under it. */
 @Composable
-private fun Help(text: Int) {
+private fun Help(text: String) {
     var open by remember { mutableStateOf(false) }
     Box {
         Cell({ open = !open }, Modifier.size(40.dp)) { Icon(Icons.Outlined.Info, stringResource(R.string.help), Modifier.size(22.dp)) }
@@ -288,7 +288,7 @@ private fun Help(text: Int) {
             Popup(Alignment.TopEnd, IntOffset(0, below), { open = false }, PopupProperties(focusable = true)) {
                 val shape = RoundedCornerShape(12.dp)
                 Box(Modifier.widthIn(max = 420.dp).clip(shape).background(Panel).border(1.dp, Text2, shape).padding(14.dp)) {
-                    Markdown(stringResource(text))
+                    Markdown(text)
                 }
             }
         }
