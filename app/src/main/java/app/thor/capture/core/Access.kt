@@ -11,7 +11,7 @@ import android.os.Process
 import app.thor.capture.root.Recorder
 import java.io.File
 
-/** Runs commands with the best access there is: root (AYN's `PServerBinder` service, then `su`), else the adb shell through Shizuku. Every call blocks: never call from the main thread. */
+/** Runs commands with the best access there is: root (AYN's `PServerBinder` service, then `su`, then a Shizuku that runs as root), else the adb shell through Shizuku. Every call blocks: never call from the main thread. */
 object Access {
     enum class Level { ROOT, SHELL }
 
@@ -35,7 +35,12 @@ object Access {
     }
 
     /** Looks for root only the first time. */
-    fun level(): Level? = if (!checked) check() else if (root != null) Level.ROOT else if (Shell.ready()) Level.SHELL else null
+    fun level(): Level? = when {
+        !checked -> check()
+        root != null || Shell.isRoot() -> Level.ROOT
+        Shell.ready() -> Level.SHELL
+        else -> null
+    }
 
     /** For the start of a recording: looks again when there is no access, or when root was taken away. */
     fun confirm(): Level? = if (level() == null || root?.let(::isRoot) == false) check() else level()
@@ -44,15 +49,15 @@ object Access {
 
     /** The output, or null when there is no access. */
     @Synchronized
-    fun exec(command: String): String? = when (level()) {
-        Level.ROOT -> root!!(command)
-        Level.SHELL -> Shell.exec(app, command)
-        null -> null
-    }?.trim()
+    fun exec(command: String): String? {
+        if (level() == null) return null
+        val run = root ?: { Shell.exec(app, it) }
+        return run(command)?.trim()
+    }
 
     /** Starts the recorder in a process of its own, connected to this app's [socket]. Returns the user id that connection shows. */
     fun record(socket: String, args: String): Int {
-        if (level() == Level.SHELL) {
+        if (root == null) {
             // the adb shell may not connect to an app's socket, so it is handed a connection this app made
             LocalSocket().use { end ->
                 end.connect(LocalSocketAddress(socket))

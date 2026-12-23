@@ -14,14 +14,14 @@ import rikka.shizuku.Shizuku
 
 internal fun start(vararg program: String): Process = ProcessBuilder(*program).start().also { it.outputStream.close() }
 
-/** Started by Shizuku in a process of its own, as the adb shell. */
+/** Started by Shizuku in a process of its own, as the adb shell or as root. */
 class ShellService : IShell.Stub() {
     override fun destroy() = exitProcess(0)
     override fun exec(command: String) = start("sh", "-c", command).inputStream.bufferedReader().readText()
     override fun record(link: ParcelFileDescriptor, args: String) = Recorder.serve(link, args)
 }
 
-/** The adb shell, lent by the Shizuku app when there is no root. */
+/** The access the Shizuku app lends: the adb shell, or root when Shizuku itself runs as root. */
 object Shell {
     const val APP = "moe.shizuku.privileged.api"
 
@@ -39,6 +39,8 @@ object Shell {
     fun ready() = runCatching {
         Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
+
+    fun isRoot() = ready() && runCatching { Shizuku.getUid() == 0 }.getOrDefault(false)
 
     @Synchronized
     fun exec(context: Context, command: String): String? = runCatching {
