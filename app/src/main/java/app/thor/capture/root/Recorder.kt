@@ -92,7 +92,7 @@ object Recorder {
         }
         // Shizuku ends this process when it stops: the file is finished first
         Runtime.getRuntime().addShutdownHook(thread(start = false) {
-            stop.set(true)
+            fail("shizuku")
             recording.join()
         })
     }

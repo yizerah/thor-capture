@@ -18,7 +18,7 @@ object Access {
     private val pkgName = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
     private lateinit var app: Context
     @Volatile private var root: ((String) -> String?)? = null
-    @Volatile private var shell = false
+    @Volatile private var checked = false
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
@@ -26,16 +26,21 @@ object Access {
 
     fun isPackage(s: String) = s.length <= 255 && pkgName.matches(s)
 
-    /** Looks for root again unless it was found before: a root manager may ask the user, so only where that is expected. */
+    /** Looks for root: a root manager may ask the user, so only where that is expected. */
     @Synchronized
     fun check(): Level? {
-        if (root == null) root = listOf(::pserver, ::su).firstOrNull { it("id")?.contains("uid=0") == true }
-        shell = root == null && Shell.ready()
-        return if (root != null) Level.ROOT else if (shell) Level.SHELL else null
+        root = listOf(::pserver, ::su).firstOrNull(::isRoot)
+        checked = true
+        return level()
     }
 
-    /** What [check] found, as long as it still holds. */
-    fun level(): Level? = if (root != null) Level.ROOT else if (shell && Shell.ready()) Level.SHELL else check()
+    /** Looks for root only the first time. */
+    fun level(): Level? = if (!checked) check() else if (root != null) Level.ROOT else if (Shell.ready()) Level.SHELL else null
+
+    /** For the start of a recording: looks again when there is no access, or when root was taken away. */
+    fun confirm(): Level? = if (level() == null || root?.let(::isRoot) == false) check() else level()
+
+    private fun isRoot(run: (String) -> String?) = run("id")?.contains("uid=0") == true
 
     /** The output, or null when there is no access. */
     @Synchronized
@@ -63,7 +68,11 @@ object Access {
     fun tool(cls: Class<*>, args: String): String? =
         exec("CLASSPATH=${app.applicationInfo.sourceDir} app_process /system/bin ${cls.name} $args 2>/dev/null | grep -m1 '^OK'")
 
-    private fun su(command: String): String? = runCatching { run("su", "-c", command) }.getOrNull()
+    /** A refusal prints nothing and fails. */
+    private fun su(command: String): String? = runCatching {
+        val process = start("su", "-c", command)
+        process.inputStream.bufferedReader().readText().takeIf { it.isNotEmpty() || process.waitFor() == 0 }
+    }.getOrNull()
 
     private fun pserver(command: String): String? {
         if (command.length <= 250 && '\n' !in command) return transact(command)

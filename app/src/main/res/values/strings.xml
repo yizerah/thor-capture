@@ -49,6 +49,7 @@
     <string name="reason_screen_off">a screen turned off</string>
     <string name="reason_resized">the screen size changed</string>
     <string name="reason_storage">storage is almost full</string>
+    <string name="reason_shizuku">Shizuku stopped</string>
     <string name="notif_recording">Recording the screen</string>
     <string name="notif_stop">Stop</string>
     <string name="press_once">Once</string>
@@ -67,7 +68,7 @@
     <string name="guide_access">Turn on the Thor Capture accessibility service with the button below or in Android Settings → Accessibility.</string>
     <string name="guide_root">This device\'s script service is not available. Recording and game names need it. On an AYN Thor, turn Force SELinux off. While it is off, any other installed app can use root too, so install only apps you trust and turn it back on when you do not need it.</string>
     <string name="guide_shizuku_missing">Without root, recording works through the Shizuku app. Install Shizuku, start it as its guide says, then come back here.</string>
-    <string name="guide_shizuku_stopped">Shizuku is installed but not running. Open Shizuku and start it, then come back here. If you start it with wireless debugging, start it again after every reboot.</string>
+    <string name="guide_shizuku_stopped">Shizuku is installed but not running. Open Shizuku and start it, then come back here. It stops when the device restarts: start it again then, or turn on its automatic start.</string>
     <string name="guide_shizuku_allow">Shizuku is running. Allow Thor Capture to use it, so that it can record.</string>
     <string name="shizuku_install">Get Shizuku</string>
     <string name="shizuku_open">Open Shizuku</string>

@@ -142,11 +142,15 @@ private fun Page() {
         // Shizuku connects a moment after the app starts, and can stop at any time
         val came = Shizuku.OnBinderReceivedListener { tick++ }
         val went = Shizuku.OnBinderDeadListener { tick++ }
+        // its dialog may open on the other screen, and then this page is never resumed
+        val answered = Shizuku.OnRequestPermissionResultListener { _, _ -> tick++ }
         Shizuku.addBinderReceivedListener(came)
         Shizuku.addBinderDeadListener(went)
+        Shizuku.addRequestPermissionResultListener(answered)
         onDispose {
             Shizuku.removeBinderReceivedListener(came)
             Shizuku.removeBinderDeadListener(went)
+            Shizuku.removeRequestPermissionResultListener(answered)
         }
     }
     LaunchedEffect(tick) {
@@ -181,7 +185,7 @@ private fun Page() {
             blocks(Modifier.weight(1f).fillMaxHeight())
         }
         NamesRow()
-        if (access == Access.Level.SHELL) Text(stringResource(R.string.capture_info_shell), fontSize = 12.sp, color = Text2)
+        if (access == Access.Level.SHELL && Prefs.flag("capture_info", true)) Text(stringResource(R.string.capture_info_shell), fontSize = 12.sp, color = Text2)
     }
     recording?.let { ComboRecorder(it) { recording = null } }
     if (notThor) {

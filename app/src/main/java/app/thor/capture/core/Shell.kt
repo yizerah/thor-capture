@@ -12,14 +12,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 import rikka.shizuku.Shizuku
 
-/** Runs a program and returns what it prints. */
-internal fun run(vararg program: String): String =
-    ProcessBuilder(*program).start().also { it.outputStream.close() }.inputStream.bufferedReader().readText()
+internal fun start(vararg program: String): Process = ProcessBuilder(*program).start().also { it.outputStream.close() }
 
 /** Started by Shizuku in a process of its own, as the adb shell. */
 class ShellService : IShell.Stub() {
     override fun destroy() = exitProcess(0)
-    override fun exec(command: String) = run("sh", "-c", command)
+    override fun exec(command: String) = start("sh", "-c", command).inputStream.bufferedReader().readText()
     override fun record(link: ParcelFileDescriptor, args: String) = Recorder.serve(link, args)
 }
 

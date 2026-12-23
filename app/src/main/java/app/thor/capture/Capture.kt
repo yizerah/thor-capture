@@ -244,7 +244,7 @@ class Capture(private val service: CaptureService) {
     }
 
     private fun session(target: Target, ids: List<Int>) {
-        if (Access.level() == null) error(service.getString(R.string.msg_no_access))
+        if (Access.confirm() == null) error(service.getString(R.string.msg_no_access))
         val folder = SaveFolder.RECORD.picked
         val uri = row(
             MediaStore.Video.Media.getContentUri(SaveFolder.volume(folder)), name(target, "mp4"), "video/mp4",
@@ -322,6 +322,7 @@ class Capture(private val service: CaptureService) {
             "screen_off" -> service.getString(R.string.reason_screen_off)
             "resized" -> service.getString(R.string.reason_resized)
             "storage" -> service.getString(R.string.reason_storage)
+            "shizuku" -> service.getString(R.string.reason_shizuku)
             else -> return reason
         }
         return known + reason.removePrefix(key)
