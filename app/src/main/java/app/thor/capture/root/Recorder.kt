@@ -42,6 +42,8 @@ import java.io.FileDescriptor
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
@@ -61,6 +63,29 @@ internal fun upsideDown(rotation: Int, width: Int, height: Int) =
 /** Whether two sizes are the same screen, held either way. */
 internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
     maxOf(aWidth, aHeight) == maxOf(bWidth, bHeight) && minOf(aWidth, aHeight) == minOf(bWidth, bHeight)
+
+/**
+ * Times the drawing by the pictures the screens send, at most one per [frame] on average. A clock of its own would drift
+ * against the screens', and of two pictures falling into one step one is lost.
+ */
+internal class Pace(private val frame: Long) {
+    private var next = 0L
+    private var since = 0L
+
+    /** Nanoseconds to wait at [now], when [ready] of [screens] have a new picture; draw when none are left. */
+    fun wait(now: Long, ready: Int, screens: Int): Long {
+        if (ready == 0) return frame
+        if (since == 0L) since = now
+        // the screens send theirs one after the other, and a still screen sends none
+        val together = if (ready == screens) since else since + frame / 2
+        return maxOf(next - frame / 8, together) - now
+    }
+
+    fun drawn(now: Long) {
+        next = maxOf(next + frame, now)
+        since = 0
+    }
+}
 
 /**
  * Screen recorder, run as root or as the adb shell: mirrors one or both screens, stacks them, and writes an MP4.
@@ -187,9 +212,10 @@ object Recorder {
         video.start()
 
         val thread = HandlerThread("frames").apply { start() }
+        val arrived = Semaphore(0)
         // GL counts rows from the bottom
         val sources = screens.zip(places) { screen, at ->
-            Source(screen, gl.texture(), Rect(at.left, height - at.bottom, at.right, height - at.top), Handler(thread.looper))
+            Source(screen, gl.texture(), Rect(at.left, height - at.bottom, at.right, height - at.top), Handler(thread.looper), arrived)
         }
         val mirrors = sources.map { if (Build.VERSION.SDK_INT >= 34) DisplayMirror(it, context, scale, rate) else LayerMirror(it) }
 
@@ -210,28 +236,27 @@ object Recorder {
         report("STARTED $rate ${places.joinToString(" ") { it.text() }}")
 
         val frame = 1_000_000_000L / rate
-        var next = System.nanoTime()
-        var checked = next
+        val pace = Pace(frame)
+        var checked = System.nanoTime()
         guard {
             while (!stop.get()) {
+                arrived.drainPermits()
                 val now = System.nanoTime()
-                if (now < next) {
-                    Thread.sleep((next - now) / 1_000_000, ((next - now) % 1_000_000).toInt())
-                    continue
-                }
-                next = maxOf(next + frame, now)
-                follow()
-                var changed = false
-                // each call takes one picture, and the last one of a still screen would wait in the queue for good
-                for (source in sources) repeat(source.fresh.getAndSet(0)) {
-                    source.texture.updateTexImage()
-                    changed = true
-                }
-                if (changed) gl.draw(sources)
                 if (now - checked > 1_000_000_000L) {
                     checked = now
                     check(screens, output)
                 }
+                val ready = sources.count { it.fresh.get() > 0 }
+                val wait = pace.wait(now, ready, sources.size)
+                if (ready == 0 || wait <= 0) follow()
+                if (wait > 0) {
+                    arrived.tryAcquire(wait, TimeUnit.NANOSECONDS)
+                    continue
+                }
+                // each call takes one picture, and the last one of a still screen would wait in the queue for good
+                for (source in sources) repeat(source.fresh.getAndSet(0)) { source.texture.updateTexImage() }
+                gl.draw(sources)
+                pace.drawn(now)
             }
             // a still picture sends no new frames: draw at the end so the video lasts as long as the sound, and twice,
             // because the file gives the last frame the length of the gap before it
@@ -435,12 +460,15 @@ object Recorder {
         override fun close() = display.release()
     }
 
-    private class Source(val screen: Screen, val id: Int, val area: Rect, handler: Handler) {
+    private class Source(val screen: Screen, val id: Int, val area: Rect, handler: Handler, arrived: Semaphore) {
         var rotation = screen.rotation
         val fresh = AtomicInteger()
         val texture = SurfaceTexture(id).apply {
             setDefaultBufferSize(area.width(), area.height())
-            setOnFrameAvailableListener({ fresh.incrementAndGet() }, handler)
+            setOnFrameAvailableListener({
+                fresh.incrementAndGet()
+                arrived.release()
+            }, handler)
         }
         val matrix = FloatArray(16)
 
