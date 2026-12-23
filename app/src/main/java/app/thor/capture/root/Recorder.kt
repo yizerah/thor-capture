@@ -66,8 +66,10 @@ internal fun upsideDown(rotation: Int, width: Int, height: Int) =
 internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
     maxOf(aWidth, aHeight) == maxOf(bWidth, bHeight) && minOf(aWidth, aHeight) == minOf(bWidth, bHeight)
 
-/** Times the drawing by the pictures the screens send, at most one per [frame] on average. */
-internal class Pace(private val frame: Long) {
+/** Times the drawing by the pictures the [screens] send, at most one per [frame] on average. */
+internal class Pace(private val frame: Long, screens: Int) {
+    // two screens send theirs one after the other: wait a little, to draw them together
+    private val gather = if (screens > 1) frame / 4 else 0
     private var next = 0L
     private var since = 0L
 
@@ -75,8 +77,7 @@ internal class Pace(private val frame: Long) {
     fun wait(now: Long, ready: Boolean): Long {
         if (!ready) return frame
         if (since == 0L) since = now
-        // the screens send theirs one after the other: wait a little, to draw them together
-        return maxOf(next - frame / 8, since + frame / 4) - now
+        return maxOf(next - frame / 8, since + gather) - now
     }
 
     fun drawn(now: Long) {
@@ -241,7 +242,7 @@ object Recorder {
         report("STARTED $rate ${places.joinToString(" ") { it.text() }}")
 
         val frame = 1_000_000_000L / rate
-        val pace = Pace(frame)
+        val pace = Pace(frame, sources.size)
         var shown = 0L
         fun draw(copied: Long) {
             shown = pictureTime(copied, System.nanoTime(), shown)
