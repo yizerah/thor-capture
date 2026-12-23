@@ -146,7 +146,14 @@ class Overlays(private val service: CaptureService) {
                 }
             }
             object : FrameLayout(context) {
-                override fun dispatchKeyEvent(event: KeyEvent) = event.keyCode in NotConfirm || super.dispatchKeyEvent(event)
+                private val pressed = HashSet<Int>()
+
+                override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) pressed += event.keyCode
+                    // still held from the combo that opened the picker
+                    if (event.keyCode !in pressed) return true
+                    return event.keyCode in NotConfirm || super.dispatchKeyEvent(event)
+                }
             }.apply {
                 setViewTreeLifecycleOwner(owner)
                 setViewTreeSavedStateRegistryOwner(owner)
