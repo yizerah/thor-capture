@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.sp
 import app.thor.capture.R
 import app.thor.capture.Target
 import app.thor.capture.core.Prefs
+import app.thor.capture.core.shortSide
+import app.thor.capture.core.sizes
 import app.thor.capture.core.topMaxHz
 import app.thor.capture.frameRate
 
@@ -55,10 +57,13 @@ fun RecordOptions() {
 /** The resolution saved under [key], by the short side of a screen. */
 @Composable
 fun SizeRow(key: String) {
-    val native = stringResource(R.string.size_native)
-    ChoiceRow(stringResource(R.string.record_size), listOf("0", "720", "480"), Prefs.text(key, "0"), {
-        if (it == "0") native else "${it}p"
-    }) { Prefs.set(key, it) }
+    val context = LocalContext.current
+    val shortSide = remember { context.getSystemService(DisplayManager::class.java).shortSide() }
+    val native = stringResource(R.string.size_native, shortSide)
+    val sizes = sizes(shortSide)
+    ChoiceRow(stringResource(R.string.record_size), sizes, Prefs.text(key, "0").toInt().takeIf { it in sizes } ?: 0, {
+        if (it == 0) native else "${it}p"
+    }) { Prefs.set(key, it.toString()) }
 }
 
 /** Picking a screen starts the recording. */

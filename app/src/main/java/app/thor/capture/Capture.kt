@@ -35,6 +35,7 @@ import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.Prefs
 import app.thor.capture.core.SaveFolder
 import app.thor.capture.core.bottom
+import app.thor.capture.core.shrink
 import app.thor.capture.core.stack
 import app.thor.capture.core.top
 import app.thor.capture.core.topMaxHz
@@ -206,9 +207,8 @@ class Capture(private val service: CaptureService) {
                 drawColor(Color.BLACK)
                 shots.zip(places) { shot, at -> drawBitmap(shot, at.left.toFloat(), at.top.toFloat(), null) }
             }
-            val size = Prefs.text("shot_size", "0").toIntOrNull() ?: 0
-            val scale = if (size == 0) 1f else size / shots.minOf { minOf(it.width, it.height) }.toFloat()
-            val sized = if (scale >= 1f) image else {
+            val scale = shrink(Prefs.text("shot_size", "0").toIntOrNull() ?: 0, shots.minOf { minOf(it.width, it.height) })
+            val sized = if (scale == 1f) image else {
                 Bitmap.createScaledBitmap(image, (image.width * scale).roundToInt(), (image.height * scale).roundToInt(), true)
             }
             val record = tag(places.map { it.scaled(sized.width.toDouble() / image.width, sized.height.toDouble() / image.height) })

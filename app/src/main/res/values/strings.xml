@@ -36,7 +36,7 @@
     <string name="off">Off</string>
     <string name="record_fps">Frame rate</string>
     <string name="record_size">Resolution</string>
-    <string name="size_native">Original</string>
+    <string name="size_native">%dp (original)</string>
     <string name="capture_info">Save app and game names in files</string>
 
     <string name="msg_shot_saved">Screenshot saved</string>

@@ -5,6 +5,8 @@ import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.CaptureTag.Game
 import app.thor.capture.core.CaptureTag.Shown
 import app.thor.capture.core.SaveFolder
+import app.thor.capture.core.shrink
+import app.thor.capture.core.sizes
 import app.thor.capture.core.stack
 import app.thor.capture.root.GameTool
 import java.nio.ByteBuffer
@@ -158,6 +160,20 @@ class CaptureTest {
 
     @Test fun theToolAnswersBeforeTheAppGivesUp() {
         assertTrue(GameTool.WAIT in 1..GameTool.DEADLINE - 1_000)
+    }
+
+    @Test fun onlySizesBelowTheScreensOwnAreOffered() {
+        assertEquals(listOf(0, 720, 480), sizes(1080))
+        assertEquals(listOf(0, 480, 360), sizes(720))
+        assertEquals(listOf(0, 360), sizes(480))
+    }
+
+    @Test fun aSizeNeverEnlargesAScreen() {
+        assertEquals(1f, shrink(0, 1080))
+        assertEquals(720 / 1080f, shrink(720, 1080))
+        assertEquals(1f, shrink(720, 720))
+        assertEquals(1f, shrink(720, 480))
+        assertEquals(1f, shrink(480, 480))
     }
 
     @Test fun fastRatesNeedA120HzTopScreen() {
