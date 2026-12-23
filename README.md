@@ -33,9 +33,9 @@ A screenshot of both screens comes out as one picture:
 
 ## Requirements
 
-Android 13 or later. Supports the AYN Thor, Retroid Pocket Duo, Retroid Pocket Duo Lite and Retroid Pocket Duo Lite Plus. Only the AYN Thor has been tested on real hardware.
+Android 13 or later. Supports the AYN Thor, Retroid Pocket Duo, Retroid Pocket Duo Lite, Retroid Pocket Duo Lite Plus, Anbernic RG DDS and Anbernic RG DS. Only the AYN Thor has been tested on real hardware.
 
-Recording and game names need the device's script service. On the AYN Thor, turn **Force SELinux** off. While it is off, any other installed app can use the same service to run commands as root, so install only apps you trust and turn it back on when you do not need it.
+Recording and game names need the device's script service. On the AYN Thor, turn **Force SELinux** off. While it is off, any other installed app can use the same service to run commands as root, so install only apps you trust and turn it back on when you do not need it. Where neither this service nor root is available, as expected on the Anbernic devices, recording works through the [Shizuku](https://shizuku.rikka.app/download/) app.
 
 ## Setup
 
