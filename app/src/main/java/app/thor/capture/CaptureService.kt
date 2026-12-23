@@ -107,8 +107,8 @@ class CaptureService : AccessibilityService() {
         if (device.isVirtual) return null
         // the AYN button also reports Home; only the controller's Home and Back count
         val pad = device.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
-        // AYN's Xbox layout reports face buttons by position: swap them back to what is printed
-        val xbox = device.vendorId == 0x2020 && device.productId == 0x0112
+        // AYN's and Retroid's Xbox layouts report face buttons by position: swap them back to what is printed
+        val xbox = device.vendorId == 0x2020 && device.productId == 0x0112 || device.vendorId == 0x2022 && device.productId == 0x3002
         return when (event.keyCode) {
             KeyEvent.KEYCODE_HOME -> Button.HOME.takeIf { pad && event.scanCode != 194 }
             KeyEvent.KEYCODE_BACK -> Button.BACK.takeIf { pad }
