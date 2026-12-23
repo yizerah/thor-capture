@@ -75,7 +75,7 @@ internal class Pace(private val frame: Long) {
     fun wait(now: Long, ready: Boolean): Long {
         if (!ready) return frame
         if (since == 0L) since = now
-        // the screens send theirs one after the other; always the same wait, or the motion would shake
+        // the screens send theirs one after the other: wait a little, to draw them together
         return maxOf(next - frame / 8, since + frame / 4) - now
     }
 

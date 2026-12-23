@@ -1,8 +1,8 @@
 package app.thor.capture
 
 import app.thor.capture.root.Pace
-import app.thor.capture.root.pictureTime
 import app.thor.capture.root.landscapeRotation
+import app.thor.capture.root.pictureTime
 import app.thor.capture.root.quarterTurns
 import app.thor.capture.root.sameShape
 import app.thor.capture.root.upsideDown
@@ -59,7 +59,7 @@ class RecorderTest {
         assertEquals("backwards", 5_001 * ms, pictureTime(4_990 * ms, 5_018 * ms, 5_000 * ms))
     }
 
-    /** When the new pictures of each screen are drawn, if it sends one at [every] so many refreshes (0: never), a little early or late. */
+    /** The times in the file of the new pictures of each screen, if it sends one at [every] so many refreshes (0: never), a little early or late. */
     private fun recorded(hz: Double, fps: Int, vararg every: Int, seed: Int = 1): List<List<Long>> {
         val random = Random(seed)
         val period = 1e9 / hz
@@ -72,6 +72,7 @@ class RecorderTest {
         val taken = IntArray(every.size)
         val drawn = List(every.size) { mutableListOf<Long>() }
         var now = 1_000_000_000L
+        var shown = 0L
         while (true) {
             val arrived = pictures.mapIndexed { s, all -> (taken[s] until all.size).firstOrNull { all[it] > now } ?: all.size }
             val wait = pace.wait(now, arrived.indices.any { arrived[it] > taken[it] })
@@ -80,10 +81,10 @@ class RecorderTest {
                 now = minOf(now + wait, next)
                 continue
             }
-            for (s in every.indices) if (arrived[s] > taken[s]) {
-                taken[s] = arrived[s]
-                drawn[s] += now
-            }
+            val fresh = every.indices.filter { arrived[it] > taken[it] }
+            fresh.forEach { taken[it] = arrived[it] }
+            shown = pictureTime(every.indices.filter { taken[it] > 0 }.maxOf { pictures[it][taken[it] - 1] }, now, shown)
+            fresh.forEach { drawn[it] += shown }
             pace.drawn(now)
         }
     }
