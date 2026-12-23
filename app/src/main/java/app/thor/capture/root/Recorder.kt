@@ -64,21 +64,17 @@ internal fun upsideDown(rotation: Int, width: Int, height: Int) =
 internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
     maxOf(aWidth, aHeight) == maxOf(bWidth, bHeight) && minOf(aWidth, aHeight) == minOf(bWidth, bHeight)
 
-/**
- * Times the drawing by the pictures the screens send, at most one per [frame] on average. A clock of its own would drift
- * against the screens', and of two pictures falling into one step one is lost.
- */
+/** Times the drawing by the pictures the screens send, at most one per [frame] on average. */
 internal class Pace(private val frame: Long) {
     private var next = 0L
     private var since = 0L
 
-    /** Nanoseconds to wait at [now], when [ready] of [screens] have a new picture; draw when none are left. */
-    fun wait(now: Long, ready: Int, screens: Int): Long {
-        if (ready == 0) return frame
+    /** Nanoseconds to wait at [now], [ready] when a screen has a new picture; draw when none are left. */
+    fun wait(now: Long, ready: Boolean): Long {
+        if (!ready) return frame
         if (since == 0L) since = now
-        // the screens send theirs one after the other, and a still screen sends none
-        val together = if (ready == screens) since else since + frame / 2
-        return maxOf(next - frame / 8, together) - now
+        // the screens send theirs one after the other; always the same wait, or the motion would shake
+        return maxOf(next - frame / 8, since + frame / 4) - now
     }
 
     fun drawn(now: Long) {
@@ -246,13 +242,13 @@ object Recorder {
                     checked = now
                     check(screens, output)
                 }
-                val ready = sources.count { it.fresh.get() > 0 }
-                val wait = pace.wait(now, ready, sources.size)
-                if (ready == 0 || wait <= 0) follow()
+                val ready = sources.any { it.fresh.get() > 0 }
+                val wait = pace.wait(now, ready)
                 if (wait > 0) {
-                    arrived.tryAcquire(wait, TimeUnit.NANOSECONDS)
+                    if (!arrived.tryAcquire(wait, TimeUnit.NANOSECONDS) && !ready) follow()
                     continue
                 }
+                follow()
                 // each call takes one picture, and the last one of a still screen would wait in the queue for good
                 for (source in sources) repeat(source.fresh.getAndSet(0)) { source.texture.updateTexImage() }
                 gl.draw(sources)
