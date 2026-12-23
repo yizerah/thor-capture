@@ -36,7 +36,7 @@
     <string name="off">끔</string>
     <string name="record_fps">프레임</string>
     <string name="record_size">해상도</string>
-    <string name="size_native">원본</string>
+    <string name="size_native">%dp(원본)</string>
     <string name="capture_info">파일에 앱·게임 이름 저장</string>
 
     <string name="msg_shot_saved">스크린샷을 저장했어요</string>

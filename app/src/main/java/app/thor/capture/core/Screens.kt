@@ -2,6 +2,7 @@ package app.thor.capture.core
 
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.util.DisplayMetrics
 import android.view.Display
 
 /** Anbernic's RG DS has Android's main display below the other one. */
@@ -13,6 +14,11 @@ fun DisplayManager.bottom(): Int? = if (MAIN_IS_BELOW) Display.DEFAULT_DISPLAY e
 
 /** The fastest the top screen can run, whatever it runs at now. */
 fun DisplayManager.topMaxHz(): Float = top()?.let(::getDisplay)?.supportedModes?.maxOf { it.refreshRate } ?: 60f
+
+/** The largest short side among the screens. */
+fun DisplayManager.shortSide(): Int = listOfNotNull(top(), bottom()).mapNotNull(::getDisplay).maxOf {
+    @Suppress("DEPRECATION") DisplayMetrics().also(it::getRealMetrics).run { minOf(widthPixels, heightPixels) }
+}
 
 private fun DisplayManager.second(): Int? {
     val others = displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
