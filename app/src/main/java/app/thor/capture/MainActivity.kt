@@ -174,6 +174,7 @@ private fun Page() {
         }
         if (checked && (!running || access == null)) Guide(running, access != null, shell) { tick++ }
         if (other) Notice(stringResource(R.string.status_other_tool))
+        if (access == Access.Level.SHELL && Prefs.flag("capture_info", true)) Notice(stringResource(R.string.capture_info_shell))
         val (shots, records) = Action.entries.partition { it in listOf(Action.SHOT, Action.SHOT_TOP, Action.SHOT_BOTTOM) }
         val blocks: @Composable (Modifier) -> Unit = { block ->
             Block(R.string.capture_title, shots, block, { settings = Sheet.SHOT }) { recording = it }
@@ -185,7 +186,6 @@ private fun Page() {
             blocks(Modifier.weight(1f).fillMaxHeight())
         }
         NamesRow()
-        if (access == Access.Level.SHELL && Prefs.flag("capture_info", true)) Text(stringResource(R.string.capture_info_shell), fontSize = 12.sp, color = Text2)
     }
     recording?.let { ComboRecorder(it) { recording = null } }
     if (notThor) {
