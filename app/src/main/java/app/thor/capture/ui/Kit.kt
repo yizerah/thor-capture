@@ -234,10 +234,12 @@ private fun bold(text: String) = buildAnnotatedString {
 fun Modal(title: String, onClose: () -> Unit, close: Int = R.string.combo_cancel, content: @Composable ColumnScope.() -> Unit) {
     val focus = remember { FocusRequester() }
     val input = LocalInputModeManager.current
+    var focused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 480.dp).width(IntrinsicSize.Max).padding(8.dp).clip(RoundedCornerShape(18.dp)).background(Panel)
                 // the controller stays inside: the page behind is still there
+                .onFocusChanged { focused = it.hasFocus }
                 .focusProperties { exit = { FocusRequester.Cancel } }.focusGroup()
                 .verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -251,6 +253,10 @@ fun Modal(title: String, onClose: () -> Unit, close: Int = R.string.combo_cancel
                     // in touch mode nothing takes focus, and the controller would act on the page behind
                     input.requestInputMode(InputMode.Keyboard)
                     runCatching { focus.requestFocus() }
+                }
+                LaunchedEffect(input.inputMode) {
+                    // a touch took the focus away: the controller starts over in here
+                    if (input.inputMode == InputMode.Keyboard && !focused) runCatching { focus.requestFocus() }
                 }
             }
             content()
