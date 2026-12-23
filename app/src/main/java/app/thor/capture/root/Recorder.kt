@@ -87,9 +87,14 @@ object Recorder {
     fun serve(link: ParcelFileDescriptor, args: String) {
         // the parcel closes its own descriptor when it is collected
         val own = Os.dup(link.fileDescriptor)
-        thread(name = "record") {
+        val recording = thread(name = "record") {
             run(args.split(' ')) { LocalSocket::class.java.getConstructor(FileDescriptor::class.java).newInstance(own) }
         }
+        // Shizuku ends this process when it stops: the file is finished first
+        Runtime.getRuntime().addShutdownHook(thread(start = false) {
+            stop.set(true)
+            recording.join()
+        })
     }
 
     /** Ends the process when the recording is saved or has failed. */

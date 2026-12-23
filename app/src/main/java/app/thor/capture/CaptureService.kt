@@ -15,8 +15,9 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.mutableStateOf
-import app.thor.capture.core.Prefs
 import app.thor.capture.core.Access
+import app.thor.capture.core.Prefs
+import rikka.shizuku.Shizuku
 
 /** Receives button presses for the combos. It asks for no window events, so nothing is watched in the background. */
 class CaptureService : AccessibilityService() {
@@ -47,6 +48,7 @@ class CaptureService : AccessibilityService() {
         overlays = Overlays(this)
         capture = Capture(this)
         capture.recover()
+        Shizuku.addBinderReceivedListener(shizukuCame)
         registerReceiver(stopRecording, IntentFilter(Capture.STOP), Context.RECEIVER_NOT_EXPORTED)
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
         getSystemService(InputManager::class.java).registerInputDeviceListener(pads, main)
@@ -62,6 +64,7 @@ class CaptureService : AccessibilityService() {
             engine.reset()
             overlays.clear()
             getSystemService(InputManager::class.java).unregisterInputDeviceListener(pads)
+            Shizuku.removeBinderReceivedListener(shizukuCame)
             unregisterReceiver(stopRecording)
             unregisterReceiver(screenOff)
         }
@@ -71,6 +74,9 @@ class CaptureService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {}
 
     override fun onInterrupt() {}
+
+    /** Without root, what a cut-off recording left behind can only be put right once Shizuku is there. */
+    private val shizukuCame = Shizuku.OnBinderReceivedListener { if (capture.recording == null) capture.recover() }
 
     private val stopRecording = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = capture.stop()

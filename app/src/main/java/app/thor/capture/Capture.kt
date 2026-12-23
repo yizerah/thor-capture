@@ -29,10 +29,10 @@ import android.util.Log
 import android.view.Display
 import android.view.Surface
 import android.view.accessibility.AccessibilityWindowInfo
+import app.thor.capture.core.Access
 import app.thor.capture.core.Box
 import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.Prefs
-import app.thor.capture.core.Access
 import app.thor.capture.core.SaveFolder
 import app.thor.capture.core.stack
 import app.thor.capture.root.GameTool
