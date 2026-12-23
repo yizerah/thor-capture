@@ -425,8 +425,9 @@ object Recorder {
             val config = VirtualDisplayConfig.Builder("thor-capture-record", scaled(screen.width), scaled(screen.height), DENSITY)
                 .setFlags(DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR)
                 .setSurface(Surface(source.texture))
-            // on Android 14 a mirror that asks for a rate can restart the whole system; the drawing keeps to the rate anyway
-            if (Build.VERSION.SDK_INT > 34) config.setRequestedRefreshRate(fps.toFloat())
+            // asked for only to save work, the drawing keeps to the rate anyway: on Android 14 it can restart the whole system, and
+            // above 60 the mirror would stay at the rate the screen has now, before the app has made it faster
+            if (Build.VERSION.SDK_INT > 34 && fps <= 60) config.setRequestedRefreshRate(fps.toFloat())
             config.javaClass.getMethod("setDisplayIdToMirror", Int::class.javaPrimitiveType).invoke(config, screen.id)
             context.getSystemService(DisplayManager::class.java).createVirtualDisplay(config.build()) ?: error("virtual display")
         }
