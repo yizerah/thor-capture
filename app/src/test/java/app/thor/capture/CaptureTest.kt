@@ -167,13 +167,16 @@ class CaptureTest {
         assertEquals(30, frameRate(30, Target.BOTH, 60f))
     }
 
-    @Test fun anUnrestoredTouchSettingIsNotOverwritten() {
-        assertEquals("0", touchesToRemember("", "0"))
-        assertEquals("1", touchesToRemember("", "1"))
-        assertEquals("0", touchesToRemember("", null))
-        assertEquals("0", touchesToRemember("", "junk"))
-        assertEquals("0", touchesToRemember("0", "1"))
-        assertEquals("1", touchesToRemember("1", "1"))
+    @Test fun anUnrestoredSettingIsNotOverwritten() {
+        assertEquals("0", toRemember("", "0"))
+        assertEquals("60.0", toRemember("", "60.0"))
+        assertEquals("Infinity", toRemember("", "Infinity"))
+        assertEquals("null", toRemember("", "null"))
+        assertEquals(null, toRemember("", null))
+        assertEquals(null, toRemember("", ""))
+        assertEquals(null, toRemember("", "1; reboot"))
+        assertEquals("60.0", toRemember("60.0", "120"))
+        assertEquals("null", toRemember("null", "120"))
     }
 
     @Test fun saveFoldersStayWhereMediaStoreTakesThem() {
