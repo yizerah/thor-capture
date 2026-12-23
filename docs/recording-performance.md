@@ -3,7 +3,7 @@
 How much of its stated limit the video chip of each device needs for a recording at the original size, with nothing but the recording running.
 
 > [!NOTE]
-> These numbers are calculated, not measured on the devices. You will usually record while a game is running, and the game needs the same device. Expect less room than the table suggests.
+> These numbers are calculated, not measured. They cover only the video chip, which games hardly use, so they show whether a device can keep up with the recording, not how much a game slows down. Games and recording share the graphics chip, processor and memory, which this table does not include.
 
 | Device | Screens | 30 fps | 45 fps | 60 fps | 120 fps |
 |---|---|---|---|---|---|
