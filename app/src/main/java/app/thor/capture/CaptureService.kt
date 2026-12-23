@@ -124,6 +124,8 @@ class CaptureService : AccessibilityService() {
             KeyEvent.KEYCODE_BUTTON_THUMBR -> Button.R3
             KeyEvent.KEYCODE_BUTTON_SELECT -> Button.SELECT
             KeyEvent.KEYCODE_BUTTON_START -> Button.START
+            // the button with Anbernic's mark
+            KeyEvent.KEYCODE_F10 -> Button.ANBERNIC.takeIf { pad && device.vendorId == 0x484B }
             else -> null
         }
     }

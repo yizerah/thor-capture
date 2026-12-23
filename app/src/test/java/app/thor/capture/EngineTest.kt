@@ -1,6 +1,7 @@
 package app.thor.capture
 
 import app.thor.capture.Button.A
+import app.thor.capture.Button.ANBERNIC
 import app.thor.capture.Button.B
 import app.thor.capture.Button.BACK
 import app.thor.capture.Button.HOME
@@ -61,6 +62,17 @@ class EngineTest {
         assertTrue(engine.up(L1))
         assertFalse(engine.up(SELECT))
         pass(1000)
+        assertEquals(listOf(Action.SHOT), ran)
+    }
+
+    @Test fun anbernicButtonKeepsItsOwnJobWhenPressedAlone() {
+        bind(Action.SHOT to combo(ANBERNIC, L1))
+        assertFalse(engine.down(ANBERNIC))
+        assertFalse(engine.up(ANBERNIC))
+        pass(1000)
+        assertEquals(emptyList<Button>(), replayed)
+        assertFalse(engine.down(ANBERNIC))
+        assertTrue(engine.down(L1))
         assertEquals(listOf(Action.SHOT), ran)
     }
 
