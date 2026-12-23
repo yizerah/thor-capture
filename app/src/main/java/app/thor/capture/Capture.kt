@@ -34,7 +34,9 @@ import app.thor.capture.core.Box
 import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.Prefs
 import app.thor.capture.core.SaveFolder
+import app.thor.capture.core.bottom
 import app.thor.capture.core.stack
+import app.thor.capture.core.top
 import app.thor.capture.root.GameTool
 import app.thor.capture.root.upsideDown
 import java.io.ByteArrayOutputStream
@@ -66,17 +68,12 @@ class Capture(private val service: CaptureService) {
     @Volatile var recording: Target? = null
         private set
 
-    private fun bottom(): Int? {
-        val others = displays.displays.filter { it.displayId != Display.DEFAULT_DISPLAY }
-        return (others.firstOrNull { it.flags and Display.FLAG_PRESENTATION != 0 } ?: others.firstOrNull())?.displayId
-    }
-
     private fun on(id: Int?) = id?.takeIf { displays.getDisplay(it).let { d -> d != null && d.state != Display.STATE_OFF } }
 
     private fun screens(target: Target): List<Int> = when (target) {
-        Target.TOP -> listOfNotNull(on(Display.DEFAULT_DISPLAY))
-        Target.BOTTOM -> listOfNotNull(on(bottom()))
-        Target.BOTH -> listOfNotNull(on(Display.DEFAULT_DISPLAY), on(bottom()))
+        Target.TOP -> listOfNotNull(on(displays.top()))
+        Target.BOTTOM -> listOfNotNull(on(displays.bottom()))
+        Target.BOTH -> listOfNotNull(on(displays.top()), on(displays.bottom()))
     }
 
     /** The app on top of each screen, read once, now. */
@@ -104,9 +101,8 @@ class Capture(private val service: CaptureService) {
         if (!Prefs.flag("capture_info", true)) return CaptureTag::placesOnly
         val read = FutureTask(Callable {
             val apps = apps()
-            val top = apps[Display.DEFAULT_DISPLAY].takeIf { Display.DEFAULT_DISPLAY in ids }
-            val low = bottom()?.let { id -> apps[id].takeIf { id in ids } }
-            top to low
+            fun shot(id: Int?) = id?.takeIf { it in ids }?.let(apps::get)
+            shot(displays.top()) to shot(displays.bottom())
         })
         val games = FutureTask(Callable { games(read.get().toList().filterNotNull().distinct()) })
         thread { read.run(); games.run() }
@@ -154,7 +150,7 @@ class Capture(private val service: CaptureService) {
         busy = true
         val wait = if (service.overlays.hidePill()) 100L else 0L
         main.postDelayed({
-            val taken = if (ids.size > 1) target else if (ids[0] == Display.DEFAULT_DISPLAY) Target.TOP else Target.BOTTOM
+            val taken = if (ids.size > 1) target else if (ids[0] == displays.top()) Target.TOP else Target.BOTTOM
             val tag = tag(ids)
             val shots = mutableListOf<Bitmap>()
             fun take(index: Int) {
@@ -259,7 +255,7 @@ class Capture(private val service: CaptureService) {
             }
             val socket = "${service.packageName}.record"
             LocalServerSocket(socket).use { server ->
-                val top = displays.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
+                val top = displays.top()?.let(displays::getDisplay)?.refreshRate ?: 60f
                 val fps = frameRate(Prefs.text("record_fps", "30").toIntOrNull() ?: 30, target, top)
                 val uid = Access.record(
                     socket,
@@ -291,7 +287,7 @@ class Capture(private val service: CaptureService) {
                         notifyRecording()
                         if (stopWanted) stop()
                         // kept off the screen being recorded when only one is
-                        service.overlays.pill(service.getString(R.string.msg_recording), if (target == Target.BOTTOM) Display.DEFAULT_DISPLAY else null)
+                        service.overlays.pill(service.getString(R.string.msg_recording), if (target == Target.BOTTOM) displays.top() else null)
                         tag = tag(ids, fps)
                         line = replies.readLine() ?: error("recorder ended")
                     }

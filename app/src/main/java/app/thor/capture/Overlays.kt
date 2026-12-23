@@ -24,6 +24,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.thor.capture.core.Access
+import app.thor.capture.core.bottom
 import app.thor.capture.core.inAppLanguage
 import app.thor.capture.ui.CaptureTheme
 import app.thor.capture.ui.NotConfirm
@@ -78,8 +79,7 @@ class Overlays(private val service: CaptureService) {
     fun pill(text: String, display: Int? = null) {
         main.post {
             hidePill()
-            val screens = service.getSystemService(DisplayManager::class.java).displays
-            val id = display ?: screens.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }?.displayId ?: Display.DEFAULT_DISPLAY
+            val id = display ?: service.getSystemService(DisplayManager::class.java).bottom() ?: Display.DEFAULT_DISPLAY
             val shown = attach(
                 id, LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
                 LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE,
