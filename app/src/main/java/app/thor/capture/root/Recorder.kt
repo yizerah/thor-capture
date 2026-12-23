@@ -48,6 +48,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 
@@ -74,7 +75,7 @@ internal class Pace(private val frame: Long) {
     fun wait(now: Long, ready: Boolean): Long {
         if (!ready) return frame
         if (since == 0L) since = now
-        // the screens send theirs one after the other; always the same wait, or the motion would shake
+        // the screens send theirs one after the other: wait a little, to draw them together
         return maxOf(next - frame / 8, since + frame / 4) - now
     }
 
@@ -83,6 +84,13 @@ internal class Pace(private val frame: Long) {
         since = 0
     }
 }
+
+/** The time to give a picture copied at [copied] and drawn at [now]: always later than the [last], and [now] if the copy has no usable time. */
+internal fun pictureTime(copied: Long, now: Long, last: Long) =
+    maxOf(if (abs(now - copied) < 1_000_000_000L) copied else now, last + 1_000_000L)
+
+/** The screen whose copy gives the picture its time: of the [new] ones the first that was new [before] too, so a screen in motion stays even. */
+internal fun <T> leading(new: List<T>, before: List<T>) = new.firstOrNull { it in before } ?: new.first()
 
 /**
  * Screen recorder, run as root or as the adb shell: mirrors one or both screens, stacks them, and writes an MP4.
@@ -234,7 +242,13 @@ object Recorder {
 
         val frame = 1_000_000_000L / rate
         val pace = Pace(frame)
+        var shown = 0L
+        fun draw(copied: Long) {
+            shown = pictureTime(copied, System.nanoTime(), shown)
+            gl.draw(sources, shown)
+        }
         var checked = System.nanoTime()
+        var before = emptyList<Source>()
         guard {
             while (!stop.get()) {
                 arrived.drainPermits()
@@ -251,14 +265,19 @@ object Recorder {
                 }
                 follow()
                 // each call takes one picture, and the last one of a still screen would wait in the queue for good
-                for (source in sources) repeat(source.fresh.getAndSet(0)) { source.texture.updateTexImage() }
-                gl.draw(sources)
+                val new = sources.filter { source ->
+                    val count = source.fresh.getAndSet(0)
+                    repeat(count) { source.texture.updateTexImage() }
+                    count > 0
+                }
+                draw(leading(new, before).texture.timestamp)
+                before = new
                 pace.drawn(now)
             }
             // a still picture sends no new frames: draw at the end so the video lasts as long as the sound, and twice,
             // because the file gives the last frame the length of the gap before it
             repeat(2) {
-                gl.draw(sources)
+                draw(System.nanoTime())
                 Thread.sleep(frame / 1_000_000)
             }
         }
@@ -529,7 +548,7 @@ object Recorder {
             return ids[0]
         }
 
-        fun draw(sources: List<Source>) {
+        fun draw(sources: List<Source>, time: Long) {
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             for (source in sources) {
                 source.texture.getTransformMatrix(source.matrix)
@@ -541,7 +560,7 @@ object Recorder {
                 GLES20.glUniformMatrix4fv(matrixAt, 1, false, source.matrix, 0)
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             }
-            EGLExt.eglPresentationTimeANDROID(display, window, System.nanoTime())
+            EGLExt.eglPresentationTimeANDROID(display, window, time)
             EGL14.eglSwapBuffers(display, window)
         }
     }

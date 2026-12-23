@@ -2,6 +2,8 @@ package app.thor.capture
 
 import app.thor.capture.root.Pace
 import app.thor.capture.root.landscapeRotation
+import app.thor.capture.root.leading
+import app.thor.capture.root.pictureTime
 import app.thor.capture.root.quarterTurns
 import app.thor.capture.root.sameShape
 import app.thor.capture.root.upsideDown
@@ -48,19 +50,31 @@ class RecorderTest {
         assertFalse(sameShape(1920, 1080, 1920, 1000))
     }
 
-    /** When the new pictures of each screen are drawn, if it sends one at [every] so many refreshes (0: never), a little early or late. */
-    private fun recorded(hz: Double, fps: Int, vararg every: Int, seed: Int = 1): List<List<Long>> {
+    @Test fun aPictureHasTheTimeItWasOnTheScreen() {
+        val ms = 1_000_000L
+        assertEquals(5_000 * ms, pictureTime(5_000 * ms, 5_018 * ms, 4_983 * ms))
+        assertEquals("a bit ahead", 5_020 * ms, pictureTime(5_020 * ms, 5_018 * ms, 4_983 * ms))
+        assertEquals("none", 5_018 * ms, pictureTime(0, 5_018 * ms, 4_983 * ms))
+        assertEquals("another clock", 5_018 * ms, pictureTime(9_000 * ms, 5_018 * ms, 4_983 * ms))
+        assertEquals("the same twice", 5_001 * ms, pictureTime(5_000 * ms, 5_018 * ms, 5_000 * ms))
+        assertEquals("backwards", 5_001 * ms, pictureTime(4_990 * ms, 5_018 * ms, 5_000 * ms))
+    }
+
+    /** The times in the file of the new pictures of each screen, if it sends one at [every] so many refreshes (0: never), a little early or late, the second screen [behind] the first. */
+    private fun recorded(hz: Double, fps: Int, vararg every: Int, seed: Int = 1, behind: Long = 800_000): List<List<Long>> {
         val random = Random(seed)
         val period = 1e9 / hz
         val pictures = every.mapIndexed { s, step ->
             if (step == 0) emptyList() else (0 until (SECONDS * hz).toInt() step step).map {
-                (1e9 + it * period + s * 800_000 + (random.nextDouble() - .5) * period / 10).toLong()
+                (1e9 + it * period + s * behind + (random.nextDouble() - .5) * period / 10).toLong()
             }
         }
         val pace = Pace(1_000_000_000L / fps)
         val taken = IntArray(every.size)
         val drawn = List(every.size) { mutableListOf<Long>() }
         var now = 1_000_000_000L
+        var shown = 0L
+        var before = emptyList<Int>()
         while (true) {
             val arrived = pictures.mapIndexed { s, all -> (taken[s] until all.size).firstOrNull { all[it] > now } ?: all.size }
             val wait = pace.wait(now, arrived.indices.any { arrived[it] > taken[it] })
@@ -69,10 +83,11 @@ class RecorderTest {
                 now = minOf(now + wait, next)
                 continue
             }
-            for (s in every.indices) if (arrived[s] > taken[s]) {
-                taken[s] = arrived[s]
-                drawn[s] += now
-            }
+            val fresh = every.indices.filter { arrived[it] > taken[it] }
+            fresh.forEach { taken[it] = arrived[it] }
+            shown = pictureTime(leading(fresh, before).let { pictures[it][taken[it] - 1] }, now, shown)
+            before = fresh
+            fresh.forEach { drawn[it] += shown }
             pace.drawn(now)
         }
     }
@@ -94,10 +109,12 @@ class RecorderTest {
     }
 
     @Test fun aSlowerScreenDoesNotShakeTheOther() {
-        for ((hz, fps) in listOf(60.0 to 60, 120.0 to 120)) {
-            val gaps = recorded(hz, fps, 1, 2)[0].gaps()
-            assertEquals("$hz Hz, shortest", 1000 / hz, gaps.min(), 200 / hz)
-            assertEquals("$hz Hz, longest", 1000 / hz, gaps.max(), 200 / hz)
+        for ((hz, fps) in listOf(60.0 to 60, 120.0 to 120)) for (behind in listOf(800_000L, 3_000_000L, 5_000_000L)) {
+            for ((faster, every) in listOf(intArrayOf(1, 2), intArrayOf(2, 1), intArrayOf(9, 1)).map { it.indexOf(1) to it }) {
+                val gaps = recorded(hz, fps, *every, behind = behind)[faster].gaps().drop(2)
+                assertEquals("$hz Hz, $behind ns, ${every.toList()}, shortest", 1000 / hz, gaps.min(), 200 / hz)
+                assertEquals("$hz Hz, $behind ns, ${every.toList()}, longest", 1000 / hz, gaps.max(), 200 / hz)
+            }
         }
     }
 }
