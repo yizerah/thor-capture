@@ -207,7 +207,7 @@ class Capture(private val service: CaptureService) {
                 drawColor(Color.BLACK)
                 shots.zip(places) { shot, at -> drawBitmap(shot, at.left.toFloat(), at.top.toFloat(), null) }
             }
-            val scale = shrink(Prefs.text("shot_size", "0").toIntOrNull() ?: 0, shots.minOf { minOf(it.width, it.height) })
+            val scale = shrink(Prefs.text("shot_size", "0").toIntOrNull() ?: 0, shots.map { minOf(it.width, it.height) })
             val sized = if (scale == 1f) image else {
                 Bitmap.createScaledBitmap(image, (image.width * scale).roundToInt(), (image.height * scale).roundToInt(), true)
             }

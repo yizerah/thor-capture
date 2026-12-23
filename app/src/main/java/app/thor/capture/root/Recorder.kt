@@ -205,7 +205,7 @@ object Recorder {
         val sound = audio != "none"
         val device = context.takeIf { sound && audio != "mic" }?.let(::playbackRecord)
         val mic = context.takeIf { sound && audio != "device" }?.let(::microphone)
-        val scale = shrink(size, screens.minOf { it.shortSide })
+        val scale = shrink(size, screens.map { it.shortSide })
         fun scaled(v: Int) = (v * scale).roundToInt() / 8 * 8
         val places = stack(screens.map { scaled(it.longSide) to scaled(it.shortSide) })
         val width = places.maxOf { it.width }
