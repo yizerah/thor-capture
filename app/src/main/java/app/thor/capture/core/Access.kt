@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import app.thor.capture.root.Recorder
 import java.io.File
+import kotlin.concurrent.thread
 
 /** Runs commands with the best access there is: root (AYN's `PServerBinder` service, then `su`, then a Shizuku that runs as root), else the adb shell through Shizuku. Every call blocks: never call from the main thread. */
 object Access {
@@ -68,7 +69,12 @@ object Access {
             }
             return Process.myUid()
         }
-        exec("CLASSPATH=${app.applicationInfo.sourceDir} app_process /system/bin ${Recorder::class.java.name} $socket $args >/dev/null 2>&1 &\nsleep 1")
+        // the shell has to stay for a second or the recorder ends with it; the recorder connects long before that
+        thread {
+            runCatching {
+                exec("CLASSPATH=${app.applicationInfo.sourceDir} app_process /system/bin ${Recorder::class.java.name} $socket $args >/dev/null 2>&1 &\nsleep 1")
+            }
+        }
         return 0
     }
 
