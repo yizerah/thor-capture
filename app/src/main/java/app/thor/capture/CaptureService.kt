@@ -17,6 +17,7 @@ import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.mutableStateOf
 import app.thor.capture.core.Access
 import app.thor.capture.core.Prefs
+import kotlin.concurrent.thread
 import rikka.shizuku.Shizuku
 
 /** Receives button presses for the combos. It asks for no window events, so nothing is watched in the background. */
@@ -31,7 +32,7 @@ class CaptureService : AccessibilityService() {
     val engine = Engine(
         combos = Combos::all,
         run = ::perform,
-        replay = { performGlobalAction(if (it == Button.HOME) GLOBAL_ACTION_HOME else GLOBAL_ACTION_BACK) },
+        replay = ::replay,
         ownsSystem = { !otherToolRunning(this) },
         after = { delay, block ->
             val task = Runnable(block)
@@ -105,12 +106,12 @@ class CaptureService : AccessibilityService() {
     private fun button(event: KeyEvent): Button? {
         val device = event.device ?: return null
         if (device.isVirtual) return null
-        // the AYN button also reports Home; only the controller's Home and Back count
+        // only the controller's Home and Back count
         val pad = device.sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
         // AYN's and Retroid's Xbox layouts report face buttons by position: swap them back to what is printed
         val xbox = device.vendorId == 0x2020 && device.productId == 0x0112 || device.vendorId == 0x2022 && device.productId == 0x3002
         return when (event.keyCode) {
-            KeyEvent.KEYCODE_HOME -> Button.HOME.takeIf { pad && event.scanCode != 194 }
+            KeyEvent.KEYCODE_HOME -> if (event.scanCode == 194) Button.AYN.takeIf { IS_THOR } else Button.HOME.takeIf { pad }
             KeyEvent.KEYCODE_BACK -> Button.BACK.takeIf { pad }
             KeyEvent.KEYCODE_BUTTON_A -> if (xbox) Button.B else Button.A
             KeyEvent.KEYCODE_BUTTON_B -> if (xbox) Button.A else Button.B
@@ -129,6 +130,21 @@ class CaptureService : AccessibilityService() {
             else -> null
         }
     }
+
+    private fun replay(button: Button, held: Boolean) {
+        when (button) {
+            Button.HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
+            Button.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
+            else -> thread {
+                if (held) aynButton(down = true)
+                aynButton(down = false)
+            }
+        }
+    }
+
+    /** What the system tells AYN's app about its button: held long enough, or let go. */
+    private fun aynButton(down: Boolean) =
+        Access.exec("am broadcast -a action.tcc.button.key.event -p com.odin.dualscreen.assistant --ez key_action_down $down --ez key_isLongPress $down")
 
     fun perform(action: Action) {
         if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return

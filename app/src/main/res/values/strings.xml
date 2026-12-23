@@ -21,7 +21,7 @@
     <string name="combo_none">Not set</string>
     <string name="combo_clear">Clear</string>
     <string name="combo_press">Hold two or more buttons together, then let go</string>
-    <string name="combo_help_anbernic">, the Anbernic button</string>
+    <string name="combo_help_mark">, the %1$s button</string>
     <string name="combo_help">## Button combos\n- Press the buttons **in any order**.\n- **Once**: the last button does not reach the game.\n- **Twice, 3 times, long**: pad buttons reach the game too.\n- **Usable**: Home, Back, A, B, X, Y, L1, R1, L2, R2, L3, R3, Select, Start%1$s.\n- The D-pad and sticks **cannot** be used.\n- Press **B** alone to cancel.</string>
     <string name="combo_cancel">Cancel</string>
 

@@ -4,22 +4,29 @@ package app.thor.capture
  * Turns button downs and ups into actions. [down] and [up] return true when the key must be swallowed.
  *
  * A combo is a set of buttons held together, in any order. A one-time combo of several buttons swallows the
- * last one; tapped and held combos leave the pad buttons to the game. Home and Back in any combo are
+ * last one; tapped and held combos leave the pad buttons to the game. Home, Back and AYN in any combo are
  * swallowed, and [replay] re-emits them when let go unused — unless [ownsSystem] says another tool handles them.
+ * AYN has a job of its own for a hold too: [replay] is then told so, while it is still down.
  *
  * [after] runs a block later on the caller's thread and returns its cancel.
  */
 class Engine(
     private val combos: () -> Map<Action, Combo>,
     private val run: (Action) -> Unit,
-    private val replay: (Button) -> Unit,
+    private val replay: (Button, held: Boolean) -> Unit,
     private val ownsSystem: () -> Boolean,
     private val after: (Long, () -> Unit) -> () -> Unit,
 ) {
     private val held = LinkedHashSet<Button>()
     private val swallowed = HashSet<Button>()
-    /** Home or Back pressed with nothing else since. */
+    /** Home, Back or AYN pressed with nothing else since. */
     private var alone: Button? = null
+        set(value) {
+            cancelAlone()
+            cancelAlone = if (value == Button.AYN) after(LONG_MS) { alone = null; replay(value, true) } else ({})
+            field = value
+        }
+    private var cancelAlone = {}
 
     /** The combo whose buttons are all down now, when it has not run yet. */
     private var chord: Set<Button>? = null
@@ -49,7 +56,7 @@ class Engine(
 
     fun down(button: Button): Boolean {
         if (!held.add(button)) return button in swallowed
-        // whatever is pressed while Home or Back is down, that hold is no longer a plain tap
+        // whatever is pressed while Home, Back or AYN is down, that hold is no longer a plain tap
         if (held.size > 1) alone = null
         if (record != null) {
             swallowed += button
@@ -90,7 +97,7 @@ class Engine(
                 again = null
             }
         }
-        again?.let(replay)
+        again?.let { replay(it, false) }
         return swallowed.remove(button)
     }
 
@@ -154,7 +161,7 @@ class Engine(
         val system = owed
         val count = taps
         forget()
-        if (action != null) run(action) else if (system != null) repeat(count) { replay(system) }
+        if (action != null) run(action) else if (system != null) repeat(count) { replay(system, false) }
     }
 
     private fun forget() {

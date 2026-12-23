@@ -167,7 +167,7 @@ private fun Page() {
                 Text(stringResource(R.string.status_service_on), fontSize = 14.sp, color = Good, modifier = Modifier.alignByBaseline())
             }
             Spacer(Modifier.weight(1f))
-            Help(stringResource(R.string.combo_help, if (Build.MODEL == "RG DDS") stringResource(R.string.combo_help_anbernic) else ""))
+            Help(stringResource(R.string.combo_help, MARK?.let { stringResource(R.string.combo_help_mark, it.label) }.orEmpty()))
             Cell({ settings = Sheet.APP }, Modifier.size(40.dp)) {
                 Icon(Icons.Filled.Settings, stringResource(R.string.settings), Modifier.size(22.dp))
             }
@@ -444,7 +444,10 @@ private fun LanguageRow() {
 
 private const val TWO_COLUMNS = 720
 private const val NOT_THOR_SEEN = "not_thor_seen"
-private val IS_THOR = Build.MANUFACTURER.equals("AYN", ignoreCase = true) && Build.MODEL.contains("Thor", ignoreCase = true)
+val IS_THOR = Build.MANUFACTURER.equals("AYN", ignoreCase = true) && Build.MODEL.contains("Thor", ignoreCase = true)
+
+/** The button with the maker's mark, on a device where combos can use it. */
+private val MARK = if (IS_THOR) Button.AYN else Button.ANBERNIC.takeIf { Build.MODEL == "RG DDS" }
 private const val STORAGE = "com.android.externalstorage.documents"
 private const val SHIZUKU = "https://shizuku.rikka.app/download/"
 private const val GALLERY = "https://github.com/yizerah/thor-gallery"
