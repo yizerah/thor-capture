@@ -246,7 +246,11 @@ class Capture(private val service: CaptureService) {
         stopWanted = false
         thread(name = "record") {
             runCatching { session(target, ids) }
-                .onFailure { service.say(service.getString(R.string.msg_record_failed, it.message ?: it.javaClass.simpleName)) }
+                .onFailure {
+                    val text = service.getString(R.string.msg_record_failed, it.message ?: it.javaClass.simpleName)
+                    service.say(text)
+                    notifyEnded(text)
+                }
             recorder = null
             recording = null
             service.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
@@ -308,12 +312,11 @@ class Capture(private val service: CaptureService) {
                     }
                     publish(uri)
                     saved = true
-                    notifySaved(uri)
                     val reason = line.removePrefix("SAVED").trim()
-                    service.say(
-                        if (reason.isEmpty()) service.getString(R.string.msg_record_saved)
-                        else service.getString(R.string.msg_record_stopped, words(reason)),
-                    )
+                    val text = if (reason.isEmpty()) service.getString(R.string.msg_record_saved)
+                        else service.getString(R.string.msg_record_stopped, words(reason))
+                    service.say(text)
+                    notifyEnded(text, uri)
                 }
             }
         } finally {
@@ -418,23 +421,28 @@ class Capture(private val service: CaptureService) {
         notifications().notify(NOTIFICATION, notification)
     }
 
-    private fun notifySaved(uri: Uri) {
-        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    /** Says how the recording ended; a tap opens the [saved] one. */
+    private fun notifyEnded(text: String, saved: Uri? = null) {
         val notification = Notification.Builder(service, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_saved)
-            .setContentTitle(service.getString(R.string.msg_record_saved))
-            .setContentIntent(PendingIntent.getActivity(service, 0, view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setSmallIcon(if (saved == null) R.drawable.ic_stat_failed else R.drawable.ic_stat_saved)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
-            .build()
-        notifications().notify(SAVED, notification)
+        if (saved != null) {
+            val view = Intent(Intent.ACTION_VIEW).setDataAndType(saved, "video/mp4")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            notification.setContentIntent(
+                PendingIntent.getActivity(service, 0, view, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+            )
+        }
+        notifications().notify(ENDED, notification.build())
     }
 
     companion object {
         const val STOP = "app.thor.capture.STOP_RECORDING"
         private const val CHANNEL = "record"
         private const val NOTIFICATION = 1
-        private const val SAVED = 2
+        private const val ENDED = 2
         private const val HZ_GAP = 1_000L
         private const val RETRIES = 4
         private const val RETRY_WAIT = 15_000L
