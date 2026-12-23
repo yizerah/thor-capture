@@ -170,8 +170,11 @@ class CaptureTest {
     @Test fun anUnrestoredSettingIsNotOverwritten() {
         assertEquals("0", toRemember("", "0"))
         assertEquals("60.0", toRemember("", "60.0"))
+        assertEquals("Infinity", toRemember("", "Infinity"))
         assertEquals("null", toRemember("", "null"))
-        assertEquals("null", toRemember("", "1; reboot"))
+        assertEquals(null, toRemember("", null))
+        assertEquals(null, toRemember("", ""))
+        assertEquals(null, toRemember("", "1; reboot"))
         assertEquals("60.0", toRemember("60.0", "120"))
         assertEquals("null", toRemember("null", "120"))
     }

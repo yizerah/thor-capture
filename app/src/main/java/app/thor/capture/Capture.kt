@@ -62,10 +62,11 @@ private enum class Borrowed(val setting: String, val kept: String) {
     PEAK_HZ("peak_refresh_rate", "peak_hz_before"),
 }
 
-private val NUMBER = Regex("[0-9.]+")
+/** What `settings get` prints: "null" when the setting is not there. */
+private val VALUE = Regex("[0-9.]+|Infinity|null")
 
-/** The value to put back: the one still saved by an earlier recording (the live one is ours), else the current one, else "null" for none. */
-fun toRemember(waiting: String, current: String) = waiting.ifEmpty { current.takeIf(NUMBER::matches) ?: "null" }
+/** The value to put back: the one still saved by an earlier recording (the live one is ours), else the current one. Null when that cannot be read. */
+fun toRemember(waiting: String, current: String?) = current?.takeIf(VALUE::matches)?.let { waiting.ifEmpty { it } }
 
 /** Screenshots and screen recordings. */
 class Capture(private val service: CaptureService) {
@@ -343,17 +344,22 @@ class Capture(private val service: CaptureService) {
         return now()
     }
 
+    // both hold the lock throughout: a recording may start while an earlier one is still being put back
     private fun borrow(what: Borrowed, value: Int) {
-        val current = Access.exec("settings get system ${what.setting}") ?: return
-        Prefs.set(what.kept, toRemember(Prefs.text(what.kept, ""), current))
-        Access.exec("settings put system ${what.setting} $value")
+        synchronized(Access) {
+            val before = toRemember(Prefs.text(what.kept, ""), Access.exec("settings get system ${what.setting}")) ?: return
+            Prefs.set(what.kept, before)
+            Access.exec("settings put system ${what.setting} $value")
+        }
     }
 
     private fun putBack() = Borrowed.entries.forEach {
-        val before = Prefs.text(it.kept, "")
-        if (before.isEmpty()) return@forEach
-        val command = if (before.matches(NUMBER)) "put system ${it.setting} $before" else "delete system ${it.setting}"
-        if (Access.exec("settings $command") != null) Prefs.set(it.kept, "")
+        synchronized(Access) {
+            val before = Prefs.text(it.kept, "")
+            if (before.isEmpty()) return@forEach
+            val command = if (before == "null") "delete system ${it.setting}" else "put system ${it.setting} $before"
+            if (Access.exec("settings $command") != null) Prefs.set(it.kept, "")
+        }
     }
 
     /** After the app was killed: puts the borrowed settings back and publishes a recording the recorder finished. */
