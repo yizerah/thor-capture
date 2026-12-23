@@ -29,14 +29,13 @@ import android.util.Log
 import android.view.Display
 import android.view.Surface
 import android.view.accessibility.AccessibilityWindowInfo
+import app.thor.capture.core.Access
 import app.thor.capture.core.Box
 import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.Prefs
-import app.thor.capture.core.Root
 import app.thor.capture.core.SaveFolder
 import app.thor.capture.core.stack
 import app.thor.capture.root.GameTool
-import app.thor.capture.root.Recorder
 import app.thor.capture.root.upsideDown
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
@@ -126,9 +125,9 @@ class Capture(private val service: CaptureService) {
         val homes = service.packageManager
             .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_ALL)
             .map { it.activityInfo.packageName }.toSet()
-        val asked = apps.filter { it !in homes && Root.isPackage(it) }
-        if (asked.isEmpty() || !Root.available()) return emptyMap()
-        val line = Root.tool(GameTool::class.java, asked.joinToString(" ")) ?: return emptyMap()
+        val asked = apps.filter { it !in homes && Access.isPackage(it) }
+        if (asked.isEmpty() || Access.level() != Access.Level.ROOT) return emptyMap()
+        val line = Access.tool(GameTool::class.java, asked.joinToString(" ")) ?: return emptyMap()
         return line.split('\t').drop(1).chunked(3).filter { it.size == 3 }.associate { (pkg, id, title) -> pkg to CaptureTag.Game(id, title) }
     }
 
@@ -245,7 +244,7 @@ class Capture(private val service: CaptureService) {
     }
 
     private fun session(target: Target, ids: List<Int>) {
-        if (!Root.available()) error(service.getString(R.string.msg_root_missing))
+        if (Access.confirm() == null) error(service.getString(R.string.msg_no_access))
         val folder = SaveFolder.RECORD.picked
         val uri = row(
             MediaStore.Video.Media.getContentUri(SaveFolder.volume(folder)), name(target, "mp4"), "video/mp4",
@@ -255,16 +254,16 @@ class Capture(private val service: CaptureService) {
         try {
             if (Prefs.flag("record_touches", false)) {
                 // remembered on disk so a killed process still puts it back
-                Prefs.set(TOUCHES, touchesToRemember(Prefs.text(TOUCHES, ""), Root.exec("settings get system show_touches")))
-                Root.exec("settings put system show_touches 1")
+                Prefs.set(TOUCHES, touchesToRemember(Prefs.text(TOUCHES, ""), Access.exec("settings get system show_touches")))
+                Access.exec("settings put system show_touches 1")
             }
             val socket = "${service.packageName}.record"
             LocalServerSocket(socket).use { server ->
                 val top = displays.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
                 val fps = frameRate(Prefs.text("record_fps", "30").toIntOrNull() ?: 30, target, top)
-                Root.spawn(
-                    Recorder::class.java,
-                    "$socket ${Process.myUid()} ${ids.joinToString(",")} ${Prefs.text("record_audio", "device")} $fps ${Prefs.text("record_size", "0")}",
+                val uid = Access.record(
+                    socket,
+                    "${Process.myUid()} ${ids.joinToString(",")} ${Prefs.text("record_audio", "device")} $fps ${Prefs.text("record_size", "0")}",
                 )
                 // accept() has no timeout: connect to ourselves if the recorder never does
                 val give = Runnable { thread { runCatching { LocalSocket().use { it.connect(LocalSocketAddress(socket)) } } } }
@@ -272,7 +271,7 @@ class Capture(private val service: CaptureService) {
                 val link = server.accept()
                 main.removeCallbacks(give)
                 link.use {
-                    if (link.peerCredentials.uid != 0) error("start timeout")
+                    if (link.peerCredentials.uid != uid) error("start timeout")
                     service.contentResolver.openFileDescriptor(uri, "rw")!!.use { file ->
                         link.setFileDescriptorsForSend(arrayOf(file.fileDescriptor))
                         link.outputStream.write("GO\n".toByteArray())
@@ -323,6 +322,7 @@ class Capture(private val service: CaptureService) {
             "screen_off" -> service.getString(R.string.reason_screen_off)
             "resized" -> service.getString(R.string.reason_resized)
             "storage" -> service.getString(R.string.reason_storage)
+            "shizuku" -> service.getString(R.string.reason_shizuku)
             else -> return reason
         }
         return known + reason.removePrefix(key)
@@ -331,7 +331,7 @@ class Capture(private val service: CaptureService) {
     private fun restoreTouches() {
         val before = Prefs.text(TOUCHES, "")
         if (before.isEmpty()) return
-        if (Root.exec("settings put system show_touches ${before.toIntOrNull() ?: 0}") != null) Prefs.set(TOUCHES, "")
+        if (Access.exec("settings put system show_touches ${before.toIntOrNull() ?: 0}") != null) Prefs.set(TOUCHES, "")
     }
 
     /** After the app was killed: puts the touch setting back and publishes a recording the recorder finished. */

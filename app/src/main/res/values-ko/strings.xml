@@ -45,10 +45,11 @@
     <string name="msg_record_stopped">녹화가 중간에 멈춰 저장했어요: %1$s</string>
     <string name="msg_record_failed">녹화에 실패했어요: %1$s</string>
     <string name="msg_no_screen">그 화면이 꺼져 있거나 없어요</string>
-    <string name="msg_root_missing">녹화에는 root가 필요해요</string>
+    <string name="msg_no_access">녹화에는 root나 Shizuku가 필요해요. Thor Capture를 열어 설정해 주세요</string>
     <string name="reason_screen_off">화면이 꺼짐</string>
     <string name="reason_resized">화면 크기가 바뀜</string>
     <string name="reason_storage">저장 공간 부족</string>
+    <string name="reason_shizuku">Shizuku가 꺼짐</string>
     <string name="notif_recording">화면 녹화 중</string>
     <string name="notif_stop">정지</string>
     <string name="press_once">한 번</string>
@@ -65,6 +66,13 @@
     <string name="help">도움말</string>
     <string name="guide_access">아래 버튼이나 안드로이드 설정 → 접근성에서 Thor Capture 접근성 서비스를 켜 주세요.</string>
     <string name="guide_root">기기의 스크립트 서비스를 쓸 수 없어요. 녹화와 게임 이름 저장에 필요한 서비스예요. AYN Thor라면 Force SELinux를 꺼 주세요. 꺼 둔 동안에는 설치된 다른 앱도 root 권한을 쓸 수 있으니, 믿을 수 있는 앱만 설치하고 필요 없을 때는 다시 켜 주세요.</string>
+    <string name="guide_shizuku_missing">root가 없으면 Shizuku 앱으로 녹화할 수 있어요. Shizuku를 설치하고 그 앱의 안내대로 시작한 뒤 여기로 돌아와 주세요.</string>
+    <string name="guide_shizuku_stopped">Shizuku가 설치돼 있지만 켜져 있지 않아요. Shizuku를 열어 시작한 뒤 여기로 돌아와 주세요. 기기를 다시 켜면 Shizuku도 꺼져요. 다시 시작하거나 Shizuku의 자동 시작을 켜 두세요.</string>
+    <string name="guide_shizuku_allow">Shizuku가 켜져 있어요. 녹화할 수 있게 Thor Capture의 사용을 허용해 주세요.</string>
+    <string name="shizuku_install">Shizuku 받기</string>
+    <string name="shizuku_open">Shizuku 열기</string>
+    <string name="shizuku_allow">허용하기</string>
+    <string name="capture_info_shell">Shizuku로 작동 중이라 앱 이름만 저장돼요. 게임 이름을 저장하려면 root가 필요해요.</string>
     <string name="not_thor_title">AYN Thor가 아니에요</string>
     <string name="not_thor_body">AYN Thor에서만 시험했어요. 다른 기기에서는 아래 기능이 제대로 작동하지 않을 수 있어요.\n- **녹화**\n- **파일에 앱·게임 이름 저장**</string>
     <string name="open_accessibility">접근성 설정 열기</string>

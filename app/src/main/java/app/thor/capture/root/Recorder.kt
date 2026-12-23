@@ -1,6 +1,9 @@
 package app.thor.capture.root
 
+import android.app.Application
+import android.content.AttributionSource
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
@@ -26,6 +29,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import android.view.Surface
@@ -58,9 +63,9 @@ internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
     maxOf(aWidth, aHeight) == maxOf(bWidth, bHeight) && minOf(aWidth, aHeight) == minOf(bWidth, bHeight)
 
 /**
- * Root screen recorder: mirrors one or both screens, stacks them, and writes an MP4.
+ * Screen recorder, run as root or as the adb shell: mirrors one or both screens, stacks them, and writes an MP4.
  *
- * `<socket> <appUid> <displays> <audio> <fps> <size>`: the app passes the output file descriptor with a
+ * `<appUid> <displays> <audio> <fps> <size>`: on the connection to the app, the app passes the output file descriptor with a
  * `GO` line and ends the recording with `STOP` (or by going away); replies are `STARTED <fps> <box>...` (the rate the
  * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
  * The app then adds the capture record; if it is gone by then, the recorder adds where the screens sit.
@@ -70,15 +75,34 @@ object Recorder {
     @Volatile private var reason = ""
     private var socket: LocalSocket? = null
 
+    /** As root: the name of the app's socket comes before the other arguments. */
     @JvmStatic
     fun main(args: Array<String>) {
+        @Suppress("DEPRECATION")
+        Looper.prepareMainLooper()
+        run(args.drop(1)) { LocalSocket().apply { connect(LocalSocketAddress(args[0])) } }
+    }
+
+    /** In a process Shizuku started, on a connection the app already made. */
+    fun serve(link: ParcelFileDescriptor, args: String) {
+        // the parcel closes its own descriptor when it is collected
+        val own = Os.dup(link.fileDescriptor)
+        val recording = thread(name = "record") {
+            run(args.split(' ')) { LocalSocket::class.java.getConstructor(FileDescriptor::class.java).newInstance(own) }
+        }
+        // Shizuku ends this process when it stops: the file is finished first
+        Runtime.getRuntime().addShutdownHook(thread(start = false) {
+            fail("shizuku")
+            recording.join()
+        })
+    }
+
+    /** Ends the process when the recording is saved or has failed. */
+    private fun run(args: List<String>, connect: () -> LocalSocket) {
         var code = 0
         try {
-            @Suppress("DEPRECATION")
-            Looper.prepareMainLooper()
-            val link = LocalSocket().also { socket = it }
-            link.connect(LocalSocketAddress(args[0]))
-            require(link.peerCredentials.uid == args[1].toInt()) { "peer" }
+            val link = connect().also { socket = it }
+            require(link.peerCredentials.uid == args[0].toInt()) { "peer" }
             require(readLine(link) == "GO") { "handshake" }
             val output = link.ancillaryFileDescriptors!!.first()
             thread(isDaemon = true) {
@@ -490,12 +514,26 @@ object Recorder {
 
     /** Any will do: a mirror lays nothing out. */
     private const val DENSITY = 160
+    private const val SHELL = "com.android.shell"
     private const val SAMPLES = 48_000
     private const val FRAMES = 1024
 
     private fun systemContext(): Context = Class.forName("android.app.ActivityThread").let { type ->
-        val main = type.getMethod("systemMain").invoke(null)
-        type.getMethod("getSystemContext").invoke(main) as Context
+        val main = type.getMethod("currentActivityThread").invoke(null) ?: type.getMethod("systemMain").invoke(null)
+        val system = type.getMethod("getSystemContext").invoke(main) as Context
+        if (Process.myUid() != Process.SHELL_UID) return system
+        val shell = ShellContext(system)
+        // the playback record asks the process, not a context, who it is
+        val attach = ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply { isAccessible = true }
+        val application = Application().also { attach.invoke(it, shell) }
+        type.getDeclaredField("mInitialApplication").apply { isAccessible = true }.set(main, application)
+        shell
+    }
+
+    /** The adb shell may only speak for its own package, never for the system. */
+    private class ShellContext(system: Context) : ContextWrapper(system.createPackageContext(SHELL, 0)) {
+        override fun getOpPackageName() = SHELL
+        override fun getAttributionSource() = AttributionSource.Builder(Process.SHELL_UID).setPackageName(SHELL).build()
     }
 
     private fun recordAudio(device: AudioRecord?, mic: AudioRecord?, sink: Sink) {
