@@ -59,13 +59,13 @@ class RecorderTest {
         assertEquals("backwards", 5_001 * ms, pictureTime(4_990 * ms, 5_018 * ms, 5_000 * ms))
     }
 
-    /** The times in the file of the new pictures of each screen, if it sends one at [every] so many refreshes (0: never), a little early or late. */
-    private fun recorded(hz: Double, fps: Int, vararg every: Int, seed: Int = 1): List<List<Long>> {
+    /** The times in the file of the new pictures of each screen, if it sends one at [every] so many refreshes (0: never), a little early or late, the second screen [behind] the first. */
+    private fun recorded(hz: Double, fps: Int, vararg every: Int, seed: Int = 1, behind: Long = 800_000): List<List<Long>> {
         val random = Random(seed)
         val period = 1e9 / hz
         val pictures = every.mapIndexed { s, step ->
             if (step == 0) emptyList() else (0 until (SECONDS * hz).toInt() step step).map {
-                (1e9 + it * period + s * 800_000 + (random.nextDouble() - .5) * period / 10).toLong()
+                (1e9 + it * period + s * behind + (random.nextDouble() - .5) * period / 10).toLong()
             }
         }
         val pace = Pace(1_000_000_000L / fps)
@@ -83,7 +83,7 @@ class RecorderTest {
             }
             val fresh = every.indices.filter { arrived[it] > taken[it] }
             fresh.forEach { taken[it] = arrived[it] }
-            shown = pictureTime(every.indices.filter { taken[it] > 0 }.maxOf { pictures[it][taken[it] - 1] }, now, shown)
+            shown = pictureTime(fresh.first().let { pictures[it][taken[it] - 1] }, now, shown)
             fresh.forEach { drawn[it] += shown }
             pace.drawn(now)
         }
@@ -106,10 +106,10 @@ class RecorderTest {
     }
 
     @Test fun aSlowerScreenDoesNotShakeTheOther() {
-        for ((hz, fps) in listOf(60.0 to 60, 120.0 to 120)) {
-            val gaps = recorded(hz, fps, 1, 2)[0].gaps()
-            assertEquals("$hz Hz, shortest", 1000 / hz, gaps.min(), 200 / hz)
-            assertEquals("$hz Hz, longest", 1000 / hz, gaps.max(), 200 / hz)
+        for ((hz, fps) in listOf(60.0 to 60, 120.0 to 120)) for (behind in listOf(800_000L, 3_000_000L, 5_000_000L)) {
+            val gaps = recorded(hz, fps, 1, 2, behind = behind)[0].gaps()
+            assertEquals("$hz Hz, $behind ns, shortest", 1000 / hz, gaps.min(), 200 / hz)
+            assertEquals("$hz Hz, $behind ns, longest", 1000 / hz, gaps.max(), 200 / hz)
         }
     }
 }

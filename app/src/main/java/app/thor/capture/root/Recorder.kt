@@ -261,8 +261,13 @@ object Recorder {
                 }
                 follow()
                 // each call takes one picture, and the last one of a still screen would wait in the queue for good
-                for (source in sources) repeat(source.fresh.getAndSet(0)) { source.texture.updateTexImage() }
-                draw(sources.maxOf { it.texture.timestamp })
+                val new = sources.filter { source ->
+                    val count = source.fresh.getAndSet(0)
+                    repeat(count) { source.texture.updateTexImage() }
+                    count > 0
+                }
+                // the screens are copied at different times, and always taking the first one's keeps its motion even
+                draw(new.first().texture.timestamp)
                 pace.drawn(now)
             }
             // a still picture sends no new frames: draw at the end so the video lasts as long as the sound, and twice,
