@@ -1,5 +1,6 @@
 package app.thor.capture
 
+import app.thor.capture.root.Pace
 import app.thor.capture.root.landscapeRotation
 import app.thor.capture.root.quarterTurns
 import app.thor.capture.root.sameShape
@@ -8,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class RecorderTest {
     private val wide = 1920 to 1080
@@ -45,4 +47,59 @@ class RecorderTest {
         assertFalse(sameShape(1080, 1920, 1000, 1920))
         assertFalse(sameShape(1920, 1080, 1920, 1000))
     }
+
+    /** When the new pictures of each screen are drawn, if it sends one at [every] so many refreshes (0: never), a little early or late. */
+    private fun recorded(hz: Double, fps: Int, vararg every: Int, seed: Int = 1): List<List<Long>> {
+        val random = Random(seed)
+        val period = 1e9 / hz
+        val pictures = every.mapIndexed { s, step ->
+            if (step == 0) emptyList() else (0 until (SECONDS * hz).toInt() step step).map {
+                (1e9 + it * period + s * 800_000 + (random.nextDouble() - .5) * period / 10).toLong()
+            }
+        }
+        val pace = Pace(1_000_000_000L / fps)
+        val taken = IntArray(every.size)
+        val drawn = List(every.size) { mutableListOf<Long>() }
+        var now = 1_000_000_000L
+        while (true) {
+            val arrived = pictures.mapIndexed { s, all -> (taken[s] until all.size).firstOrNull { all[it] > now } ?: all.size }
+            val wait = pace.wait(now, arrived.indices.any { arrived[it] > taken[it] })
+            if (wait > 0) {
+                val next = pictures.mapIndexedNotNull { s, all -> all.getOrNull(arrived[s]) }.minOrNull() ?: return drawn
+                now = minOf(now + wait, next)
+                continue
+            }
+            for (s in every.indices) if (arrived[s] > taken[s]) {
+                taken[s] = arrived[s]
+                drawn[s] += now
+            }
+            pace.drawn(now)
+        }
+    }
+
+    private fun List<Long>.perSecond() = size / SECONDS.toDouble()
+
+    private fun List<Long>.gaps() = zipWithNext { a, b -> (b - a) / 1e6 }
+
+    @Test fun everyPictureIsKeptWhenTheScreensAreAsFastAsTheRecording() {
+        for ((hz, fps) in listOf(60.0 to 60, 59.95 to 60, 120.0 to 120)) for (every in listOf(intArrayOf(1), intArrayOf(1, 1), intArrayOf(1, 0))) for (seed in 1..5) {
+            assertEquals("$hz Hz, $fps fps, ${every.toList()}", hz, recorded(hz, fps, *every, seed = seed)[0].perSecond(), .15)
+        }
+    }
+
+    @Test fun aFasterScreenIsKeptToTheRateOfTheRecording() {
+        for ((hz, fps) in listOf(60.0 to 30, 60.0 to 45, 120.0 to 30, 120.0 to 60)) for (every in listOf(intArrayOf(1), intArrayOf(1, 1))) {
+            recorded(hz, fps, *every).forEach { assertEquals("$hz Hz, $fps fps, ${every.toList()}", fps.toDouble(), it.perSecond(), .15) }
+        }
+    }
+
+    @Test fun aSlowerScreenDoesNotShakeTheOther() {
+        for ((hz, fps) in listOf(60.0 to 60, 120.0 to 120)) {
+            val gaps = recorded(hz, fps, 1, 2)[0].gaps()
+            assertEquals("$hz Hz, shortest", 1000 / hz, gaps.min(), 200 / hz)
+            assertEquals("$hz Hz, longest", 1000 / hz, gaps.max(), 200 / hz)
+        }
+    }
 }
+
+private const val SECONDS = 30
