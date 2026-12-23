@@ -68,7 +68,7 @@ class RecorderTest {
                 (1e9 + it * period + s * behind + (random.nextDouble() - .5) * period / 10).toLong()
             }
         }
-        val pace = Pace(1_000_000_000L / fps)
+        val pace = Pace(1_000_000_000L / fps, every.size)
         val taken = IntArray(every.size)
         val drawn = List(every.size) { mutableListOf<Long>() }
         var now = 1_000_000_000L
@@ -103,6 +103,11 @@ class RecorderTest {
         for ((hz, fps) in listOf(60.0 to 30, 60.0 to 45, 120.0 to 30, 120.0 to 60)) for (every in listOf(intArrayOf(1), intArrayOf(1, 1))) {
             recorded(hz, fps, *every).forEach { assertEquals("$hz Hz, $fps fps, ${every.toList()}", fps.toDouble(), it.perSecond(), .15) }
         }
+    }
+
+    @Test fun oneScreenIsDrawnAtOnceAndTwoAreGathered() {
+        assertEquals(0L, Pace(16_000_000, 1).wait(1_000_000_000, true))
+        assertEquals(4_000_000L, Pace(16_000_000, 2).wait(1_000_000_000, true))
     }
 
     @Test fun aSlowerScreenDoesNotShakeTheOther() {
