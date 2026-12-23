@@ -1,6 +1,7 @@
 package app.thor.capture
 
 import app.thor.capture.root.Pace
+import app.thor.capture.root.pictureTime
 import app.thor.capture.root.landscapeRotation
 import app.thor.capture.root.quarterTurns
 import app.thor.capture.root.sameShape
@@ -46,6 +47,16 @@ class RecorderTest {
         assertFalse(sameShape(1920, 1080, 1240, 1080))
         assertFalse(sameShape(1080, 1920, 1000, 1920))
         assertFalse(sameShape(1920, 1080, 1920, 1000))
+    }
+
+    @Test fun aPictureHasTheTimeItWasOnTheScreen() {
+        val ms = 1_000_000L
+        assertEquals(5_000 * ms, pictureTime(5_000 * ms, 5_018 * ms, 4_983 * ms))
+        assertEquals("a bit ahead", 5_020 * ms, pictureTime(5_020 * ms, 5_018 * ms, 4_983 * ms))
+        assertEquals("none", 5_018 * ms, pictureTime(0, 5_018 * ms, 4_983 * ms))
+        assertEquals("another clock", 5_018 * ms, pictureTime(9_000 * ms, 5_018 * ms, 4_983 * ms))
+        assertEquals("the same twice", 5_001 * ms, pictureTime(5_000 * ms, 5_018 * ms, 5_000 * ms))
+        assertEquals("backwards", 5_001 * ms, pictureTime(4_990 * ms, 5_018 * ms, 5_000 * ms))
     }
 
     /** When the new pictures of each screen are drawn, if it sends one at [every] so many refreshes (0: never), a little early or late. */
