@@ -334,10 +334,13 @@ class Capture(private val service: CaptureService) {
         return known + reason.removePrefix(key)
     }
 
-    /** Makes the top screen run at [hz]; a still one does so once it moves. */
+    /** Makes the top screen run at [hz]; where the recorder may not wake it, at the next input. */
     private fun quicken(hz: Int) = synchronized(borrowing) {
         val least = Access.exec("settings get system ${Borrowed.MIN_HZ.setting}")?.toFloatOrNull() ?: 0f
-        if (least < hz) listOf(Borrowed.MIN_HZ, Borrowed.PEAK_HZ).forEach { borrow(it, hz) }
+        if (least < hz) {
+            listOf(Borrowed.MIN_HZ, Borrowed.PEAK_HZ).forEach { borrow(it, hz) }
+            runCatching { recorder?.outputStream?.write("HZ\n".toByteArray()) }
+        }
     }
 
     private fun borrow(what: Borrowed, value: Int) {

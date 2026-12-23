@@ -66,7 +66,8 @@ internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
  * Screen recorder, run as root or as the adb shell: mirrors one or both screens, stacks them, and writes an MP4.
  *
  * `<appUid> <displays> <audio> <fps> <size>`: on the connection to the app, the app passes the output file descriptor with a
- * `GO` line and ends the recording with `STOP` (or by going away); replies are `STARTED <fps> <box>...` (the rate the
+ * `GO` line, says `HZ` when it has changed the refresh rate, and ends the recording with `STOP` (or by going away);
+ * replies are `STARTED <fps> <box>...` (the rate the
  * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
  * The app then adds the capture record; if it is gone by then, the recorder adds where the screens sit.
  */
@@ -106,7 +107,7 @@ object Recorder {
             require(readLine(link) == "GO") { "handshake" }
             val output = link.ancillaryFileDescriptors!!.first()
             thread(isDaemon = true) {
-                runCatching { readLine(link) }
+                runCatching { while (readLine(link) == "HZ") refresh() }
                 stop.set(true)
             }
             val (displays, audio, fps, size) = args.takeLast(4)
@@ -128,6 +129,14 @@ object Recorder {
             if (c < 0 || c == '\n'.code) return text.toString()
             text.append(c.toChar())
         }
+    }
+
+    /** A new refresh rate waits for the next input: this counts as one, and no app sees it. Does nothing where it is refused. */
+    private fun refresh() = runCatching {
+        val power = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "power")
+        val manager = Class.forName("android.os.IPowerManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, power)
+        val int = Int::class.javaPrimitiveType
+        Class.forName("android.os.IPowerManager").getMethod("setPowerBoost", int, int).invoke(manager, 0, 0)
     }
 
     /** False when the app is no longer there to read it. */
