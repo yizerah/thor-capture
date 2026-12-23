@@ -4,7 +4,7 @@ import app.thor.capture.core.Prefs
 
 enum class Button(val label: String) {
     HOME("Home"), BACK("Back"), A("A"), B("B"), X("X"), Y("Y"), L1("L1"), R1("R1"), L2("L2"), R2("R2"),
-    L3("L3"), R3("R3"), SELECT("Select"), START("Start");
+    L3("L3"), R3("R3"), SELECT("Select"), START("Start"), ANBERNIC("Anbernic");
 
     val system get() = this == HOME || this == BACK
 }
