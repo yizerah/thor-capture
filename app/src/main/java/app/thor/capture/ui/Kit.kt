@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -89,17 +90,24 @@ fun CaptureTheme(dim: Boolean = false, content: @Composable () -> Unit) {
 
 /** The basic pressable block, with a ring under controller focus. */
 @Composable
-fun Cell(onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+fun Cell(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(14.dp)
     CompositionLocalProvider(LocalContentColor provides if (selected) OnAccent else Text1) {
         Column(
             modifier
+                .alpha(if (enabled) 1f else 0.4f)
                 .clip(shape)
                 .background(if (selected) Accent else Card)
                 .border(2.dp, if (focused) (if (selected) Text1 else Accent) else Color.Transparent, shape)
                 .onFocusChanged { focused = it.isFocused }
-                .clickable(onClick = onClick)
+                .clickable(enabled, onClick = onClick)
                 .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -109,8 +117,8 @@ fun Cell(onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean =
 }
 
 @Composable
-fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Cell(onClick, modifier.height(40.dp), selected) { Text(label, fontSize = 13.sp, maxLines = 1) }
+fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Cell(onClick, modifier.height(40.dp), selected, enabled) { Text(label, fontSize = 13.sp, maxLines = 1) }
 }
 
 /** A [name] with its [value] at the right end. When both do not fit on one line, the value goes under the name. */
@@ -184,9 +192,16 @@ fun SettingRow(title: String, buttons: @Composable RowScope.() -> Unit) {
 val SettingButton = Modifier.widthIn(min = 56.dp).height(32.dp)
 
 @Composable
-fun <T> ChoiceRow(title: String, options: List<T>, selected: T, label: @Composable (T) -> String, onPick: (T) -> Unit) {
+fun <T> ChoiceRow(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    enabled: (T) -> Boolean = { true },
+    onPick: (T) -> Unit,
+) {
     SettingRow(title) {
-        options.forEach { option -> Choice(label(option), option == selected, SettingButton) { onPick(option) } }
+        options.forEach { option -> Choice(label(option), option == selected, SettingButton, enabled(option)) { onPick(option) } }
     }
 }
 

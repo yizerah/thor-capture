@@ -1,5 +1,6 @@
 package app.thor.capture.ui
 
+import android.hardware.display.DisplayManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,12 +17,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.thor.capture.R
 import app.thor.capture.Target
 import app.thor.capture.core.Prefs
+import app.thor.capture.core.topMaxHz
+import app.thor.capture.frameRate
 
 /** Sound, touches, frame rate and resolution of the next recording. Saved as soon as picked. */
 @Composable
@@ -38,9 +42,13 @@ fun RecordOptions() {
     ChoiceRow(stringResource(R.string.record_touches), listOf(true, false), Prefs.flag("record_touches", false), {
         stringResource(if (it) R.string.on else R.string.off)
     }) { Prefs.set("record_touches", it) }
-    ChoiceRow(stringResource(R.string.record_fps), listOf("120", "60", "45", "30"), Prefs.text("record_fps", "30"), { it }) {
-        Prefs.set("record_fps", it)
-    }
+    val context = LocalContext.current
+    val maxHz = remember { context.getSystemService(DisplayManager::class.java).topMaxHz() }
+    fun recorded(fps: String) = frameRate(fps.toInt(), Target.TOP, maxHz).toString()
+    ChoiceRow(
+        stringResource(R.string.record_fps), listOf("120", "60", "45", "30"), recorded(Prefs.text("record_fps", "30")), { it },
+        enabled = { recorded(it) == it },
+    ) { Prefs.set("record_fps", it) }
     SizeRow("record_size")
 }
 
