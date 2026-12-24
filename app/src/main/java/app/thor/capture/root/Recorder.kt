@@ -72,6 +72,7 @@ internal class Pace(private val frame: Long, screens: Int) {
     private val gather = if (screens > 1) frame / 4 else 0
     private var next = 0L
     private var since = 0L
+    private var free = 0L
 
     /** Nanoseconds to wait at [now], [ready] when a screen has a new picture; draw when none are left. */
     fun wait(now: Long, ready: Boolean): Long {
@@ -80,17 +81,19 @@ internal class Pace(private val frame: Long, screens: Int) {
         return maxOf(next - frame / 8, since + gather) - now
     }
 
-    /** Whether a recorder that is free from [now] is too late to draw a picture that [came] when it was due. */
-    fun late(now: Long, came: Long) = now > maxOf(next, came + gather)
+    /** Whether the last drawing took too long to draw a picture that [came] when it was due. */
+    fun late(came: Long) = free > maxOf(next, came + gather)
 
-    fun drawn(now: Long) {
+    /** A picture was drawn from [now] until [free]. */
+    fun drawn(now: Long, free: Long) {
         next = maxOf(next + frame, now)
         since = 0
+        this.free = free
     }
 }
 
 /**
- * Counts the pictures the screens showed while the recorder was still busy with an earlier one. Nothing tells it of them, so it goes
+ * Counts the pictures one screen showed while the recorder was still busy with an earlier one. Nothing tells it of them, so it goes
  * by the time it was late, and by how far apart the pictures come. A screen that is slow or still by itself misses nothing.
  */
 internal class Missed(private val frame: Long) {
@@ -100,6 +103,7 @@ internal class Missed(private val frame: Long) {
     private var drawn = 0L
     private var busy = 0L
     private var times = 0
+    private var saved = 0
 
     fun drawn(now: Long, came: Long, late: Boolean) {
         if (drawn - this.came < frame / 2 && drawn > 0) {
@@ -112,15 +116,18 @@ internal class Missed(private val frame: Long) {
         }
         this.came = came
         drawn = now
+        saved++
     }
 
-    /** The pictures missed since the last call. */
-    fun take(): Int {
+    /** The pictures saved and missed since the last call. */
+    fun take(): Pair<Int, Int> {
         val usual = apart.sorted().getOrElse(apart.size / 2) { frame }
         val missed = (busy / maxOf(usual, frame)).toInt() - times
-        busy = 0
-        times = 0
-        return missed.coerceAtLeast(0)
+        return (saved to missed.coerceAtLeast(0)).also {
+            busy = 0
+            times = 0
+            saved = 0
+        }
     }
 }
 
@@ -138,7 +145,9 @@ internal fun <T> leading(new: List<T>, before: List<T>) = new.firstOrNull { it i
  * `GO` line, says `HZ` when it has changed the refresh rate, and ends the recording with `STOP` (or by going away);
  * replies are `STARTED <fps> <box>...` (the rate the
  * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `KEPT <saved> <missed>` every five
- * seconds and at the end (the pictures since the last one), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
+ * seconds and at the end (the pictures since the last one, of the screen that showed most), `SAVED [reason]`,
+ * `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes
+ * the file: `SAVED` with the failure as its reason.
  * The app then adds the capture record; if it is gone by then, the recorder adds where the screens sit.
  */
 object Recorder {
@@ -282,13 +291,11 @@ object Recorder {
 
         val frame = 1_000_000_000L / rate
         val pace = Pace(frame, sources.size)
-        val missed = Missed(frame)
-        var saved = 0
+        val missed = sources.associateWith { Missed(frame) }
         var told = System.nanoTime()
-        var free = 0L
         fun tell() {
-            report("KEPT $saved ${missed.take()}")
-            saved = 0
+            val (saved, lost) = missed.values.map { it.take() }.maxBy { it.first + it.second }
+            report("KEPT $saved $lost")
         }
         var shown = 0L
         fun draw(copied: Long) {
@@ -316,19 +323,17 @@ object Recorder {
                     continue
                 }
                 follow()
-                val came = sources.filter { it.fresh.get() > 0 }.minOf { it.came }
-                missed.drawn(now, came, pace.late(free, came))
                 // each call takes one picture, and the last one of a still screen would wait in the queue for good
                 val new = sources.filter { source ->
+                    val came = source.came
                     val count = source.fresh.getAndSet(0)
+                    if (count > 0) missed.getValue(source).drawn(now, came, pace.late(came))
                     repeat(count) { source.texture.updateTexImage() }
                     count > 0
                 }
                 draw(leading(new, before).texture.timestamp)
                 before = new
-                pace.drawn(now)
-                free = System.nanoTime()
-                saved++
+                pace.drawn(now, System.nanoTime())
             }
             tell()
             // a still picture sends no new frames: draw at the end so the video lasts as long as the sound, and twice,

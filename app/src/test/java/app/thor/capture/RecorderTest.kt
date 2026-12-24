@@ -89,7 +89,7 @@ class RecorderTest {
             shown = pictureTime(leading(fresh, before).let { pictures[it][taken[it] - 1] }, now, shown)
             before = fresh
             fresh.forEach { drawn[it] += shown }
-            pace.drawn(now)
+            pace.drawn(now, now)
         }
     }
 
@@ -116,18 +116,16 @@ class RecorderTest {
         val missed = Missed(frame)
         var next = 1_000_000_000L
         var free = 0L
-        var saved = 0
         while (next < (SECONDS + 1) * 1_000_000_000L) {
             // only one picture can wait for a recorder that is busy: those after it are never sent
             val came = next
             val now = maxOf(came, free).let { it + maxOf(pace.wait(it, true), 0) }
-            missed.drawn(now, came, pace.late(free, came))
-            pace.drawn(now)
+            missed.drawn(now, came, pace.late(came))
             free = now + (busy * 1e6).toLong()
-            saved++
+            pace.drawn(now, free)
             while (next <= now) next += (1e9 / shown).toLong()
         }
-        return saved / SECONDS.toDouble() to missed.take() / SECONDS.toDouble()
+        return missed.take().let { (saved, lost) -> saved / SECONDS.toDouble() to lost / SECONDS.toDouble() }
     }
 
     @Test fun aRecorderThatKeepsUpMissesNothing() {
