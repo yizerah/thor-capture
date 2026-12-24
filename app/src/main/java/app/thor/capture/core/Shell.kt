@@ -46,7 +46,7 @@ object Shell {
     fun exec(context: Context, command: String): String? = runCatching {
         val shell = commands?.takeIf { it.asBinder().pingBinder() } ?: start(context, "shell", "shell", outlives = false).also { commands = it }
         shell.exec(command)
-    }.getOrNull()
+    }.onFailure { Journal.note("Shizuku command", it) }.getOrNull()
 
     /** Runs the recorder on [link], in a process that finishes the file even when this app is killed and then ends itself. */
     fun record(context: Context, link: ParcelFileDescriptor, args: String) =

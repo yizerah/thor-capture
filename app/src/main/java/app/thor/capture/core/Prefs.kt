@@ -24,6 +24,8 @@ object Prefs {
         return store.getString(key, default) ?: default
     }
 
+    fun all(): Map<String, *> = store.all
+
     fun set(key: String, value: Boolean) = edit { putBoolean(key, value) }
 
     /** [now]: on disk before this returns. */

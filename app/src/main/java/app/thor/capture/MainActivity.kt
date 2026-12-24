@@ -19,6 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -66,6 +68,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -83,6 +86,7 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.thor.capture.core.Access
+import app.thor.capture.core.Journal
 import app.thor.capture.core.Prefs
 import app.thor.capture.core.SaveFolder
 import app.thor.capture.core.Shell
@@ -105,12 +109,14 @@ import app.thor.capture.ui.Text2
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Journal.init(this)
         Access.init(this)
         Prefs.init(this)
         if (savedInstanceState == null && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -122,7 +128,9 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent) = event.keyCode in NotConfirm || super.dispatchKeyEvent(event)
 }
 
-private enum class Sheet(val title: Int) { APP(R.string.settings), SHOT(R.string.shot_settings), RECORD(R.string.record_settings) }
+private enum class Sheet(val title: Int) {
+    APP(R.string.settings), SHOT(R.string.shot_settings), RECORD(R.string.record_settings), LOG(R.string.log_title)
+}
 
 @Composable
 private fun Page() {
@@ -162,7 +170,9 @@ private fun Page() {
     val running = CaptureService.running.value
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.title), fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
+            // only a finger finds this: the controller passes the title by
+            val hold = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { settings = Sheet.LOG }) }
+            Text(stringResource(R.string.title), fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline().then(hold))
             if (running && access != null) {
                 Text(stringResource(R.string.status_service_on), fontSize = 14.sp, color = Good, modifier = Modifier.alignByBaseline())
             }
@@ -205,6 +215,7 @@ private fun Page() {
                     RecordOptions()
                     FolderRow(SaveFolder.RECORD)
                 }
+                Sheet.LOG -> LogExport()
             }
         }
     }
@@ -439,6 +450,27 @@ private fun LanguageRow() {
     val current = if (LocalConfiguration.current.locales[0].language == "ko") "ko" else "en"
     ChoiceRow(stringResource(R.string.language), listOf("en", "ko"), current, { if (it == "ko") "한국어" else "English" }) {
         locales.applicationLocales = LocaleList.forLanguageTags(it)
+    }
+}
+
+@Composable
+private fun LogExport() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf<Result<String>?>(null) }
+    Text(stringResource(R.string.log_about), fontSize = 14.sp)
+    Cell({
+        saving = true
+        scope.launch {
+            saved = withContext(Dispatchers.IO) { runCatching { Report.save(context) } }
+            saving = false
+        }
+    }, Modifier.fillMaxWidth().height(48.dp), enabled = !saving) {
+        Text(stringResource(R.string.log_save), fontSize = 14.sp)
+    }
+    saved?.let { result ->
+        Text(result.fold({ stringResource(R.string.log_saved, it) }, { stringResource(R.string.log_failed, it.toString()) }), fontSize = 13.sp, color = Accent)
     }
 }
 

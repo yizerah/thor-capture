@@ -20,6 +20,7 @@ object Access {
     private lateinit var app: Context
     @Volatile private var root: ((String) -> String?)? = null
     @Volatile private var checked = false
+    private var noted = ""
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
@@ -30,8 +31,12 @@ object Access {
     /** Looks for root: a root manager may ask the user, so only where that is expected. */
     @Synchronized
     fun check(): Level? {
-        root = listOf(::pserver, ::su).firstOrNull(::isRoot)
+        val found = listOf(::pserver, ::su).firstOrNull(::isRoot)
+        root = found
         checked = true
+        val access = "root ${found?.name}, Shizuku ${Shell.state(app)}"
+        if (access != noted) Journal.note(access)
+        noted = access
         return level()
     }
 
