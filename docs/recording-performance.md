@@ -3,7 +3,7 @@
 How much of its stated limit the video chip of each device needs for a recording at the original size, with nothing but the recording running.
 
 > [!NOTE]
-> These numbers are calculated, not measured. They cover only the video chip, which games hardly use, so they show whether a device can keep up with the recording, not how much a game slows down. Games and recording share the graphics chip, processor and memory, which this table does not include: see [the measurements](#measured-on-the-ayn-thor) for that.
+> These numbers are calculated, not measured. They cover only the video chip, which games hardly use, so they show whether a device can keep up with the recording, not how much a game slows down. Games and recording share the graphics chip, processor and memory, which this table does not include: see [the measurements](#measured-on-the-ayn-thor-thor-capture-v111) for that.
 
 | Device | Screens | 30 fps | 45 fps | 60 fps | 120 fps |
 |---|---|---|---|---|---|
@@ -38,11 +38,11 @@ The limits (16×16 blocks per second for H.264) come from the chip makers' own c
 ¹ Files for this chip give two limits; the lower one is used here. With the higher one the Thor Lite is equal to the Thor.
 ² From the file for the chip family, not from the device. A measurement of the same chip under Linux was slower than its limit, so the real share is likely higher than shown.
 
-## Measured on the AYN Thor
+## Measured on the AYN Thor (Thor Capture v1.1.1)
 
 How much a recording slows down what is running, and how much of it is missing from the video. Measured with 3DMark, which uses the graphics chip fully, and with a test program that draws a picture of a chosen weight.
 
-| Running | Recording | Frame rate | Missing from the video |
+| Running app | Recording | Frame rate (loss) | Missing frames from the video |
 |---|---|---|---|
 | **3DMark Wild Life** | none | 76 fps | – |
 | | top, 60 fps | 65 fps (−15 %) | 3 % |
@@ -55,12 +55,12 @@ How much a recording slows down what is running, and how much of it is missing f
 | | top, 60 fps | 60 fps | 1–2 % |
 | | both, 30 fps | 60 fps | 0 % |
 | | both, 60 fps | 60 fps | 0–2 % |
-| **Test program, as fast as it can** | none | 88 fps | – |
+| **Test program, no FPS limit** | none | 88 fps | – |
 | | top, 60 fps | 84 fps (−5 %) | 1–2 % |
 | | both, 30 fps | 80 fps (−10 %) | 0–1 % |
 | | both, 60 fps | 80 fps (−9 %) | 7–10 % |
 | | both, 120 fps | 80 fps (−9 %) | 🟡 16–18 % |
-| **The same with a heavier picture** | none | 49 fps | – |
+| **Test program with a heavier picture** | none | 49 fps | – |
 | | both, 60 fps | 46 fps (−5 %) | 🟡 13–23 % |
 
 "Missing" compares the video with the frames the top screen showed, counted up to the frame rate of the recording.
