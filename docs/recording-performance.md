@@ -42,7 +42,7 @@ The limits (16×16 blocks per second for H.264) come from the chip makers' own c
 
 How much a recording slows down what is running, and how much of it is missing from the video. Measured with 3DMark, which uses the graphics chip fully, and with a test program that draws a picture of a chosen weight.
 
-| Running app | Recording | Frame rate (loss) | Missing frames from the video |
+| Running app | Recording | Frame rate (loss) | Frames missing from the video |
 |---|---|---|---|
 | **3DMark Wild Life** | none | 76 fps | – |
 | | top, 60 fps | 65 fps (−15 %) | 3 % |
