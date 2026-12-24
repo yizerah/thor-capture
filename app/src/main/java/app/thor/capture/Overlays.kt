@@ -24,6 +24,7 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.thor.capture.core.Access
+import app.thor.capture.core.Journal
 import app.thor.capture.core.bottom
 import app.thor.capture.core.inAppLanguage
 import app.thor.capture.ui.CaptureTheme
@@ -72,7 +73,8 @@ class Overlays(private val service: CaptureService) {
         val params = LayoutParams(width, height, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, flags, PixelFormat.TRANSLUCENT)
         params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
         if (width == LayoutParams.WRAP_CONTENT) params.y = 48
-        return runCatching { manager.addView(view, params) }.map { Window(view, manager) }.getOrNull()
+        return runCatching { manager.addView(view, params) }
+            .onFailure { Journal.note("overlay on display $display", it) }.map { Window(view, manager) }.getOrNull()
     }
 
     /** Shown on the bottom screen when there is one, unless [display] says otherwise. */

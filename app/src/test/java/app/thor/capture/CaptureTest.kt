@@ -4,11 +4,13 @@ import app.thor.capture.core.Box
 import app.thor.capture.core.CaptureTag
 import app.thor.capture.core.CaptureTag.Game
 import app.thor.capture.core.CaptureTag.Shown
+import app.thor.capture.core.Rolling
 import app.thor.capture.core.SaveFolder
 import app.thor.capture.core.shrink
 import app.thor.capture.core.sizes
 import app.thor.capture.core.stack
 import app.thor.capture.root.GameTool
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.zip.CRC32
 import org.json.JSONObject
@@ -21,6 +23,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CaptureTest {
+    @Test fun theJournalForgetsItsOldestLinesFirst() {
+        val file = File.createTempFile("journal", ".txt")
+        val log = Rolling(file, 100)
+        (1..100).forEach { log.add("line $it") }
+        val lines = log.text().lines().dropLast(1)
+        assertEquals("line 100", lines.last())
+        assertEquals((100 - lines.size + 1..100).map { "line $it" }, lines)
+        assertTrue(lines.size in 11..40)
+    }
+
     @Test fun recordNamesAppsAndGames() {
         val json = JSONObject(CaptureTag.json(Shown("org.dolphinemu.dolphinemu", Game("luigi-s-mansion", "Luigi's \"Mansion\"\n")), null))
         assertEquals("org.dolphinemu.dolphinemu", json.getString("top"))

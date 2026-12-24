@@ -16,6 +16,7 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.mutableStateOf
 import app.thor.capture.core.Access
+import app.thor.capture.core.Journal
 import app.thor.capture.core.Prefs
 import app.thor.capture.core.inAppLanguage
 import kotlin.concurrent.thread
@@ -45,8 +46,10 @@ class CaptureService : AccessibilityService() {
 
     override fun onServiceConnected() {
         serviceInfo = serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS }
+        Journal.init(this)
         Access.init(this)
         Prefs.init(this)
+        Journal.note("service on")
         overlays = Overlays(this)
         capture = Capture(this)
         capture.recover()
@@ -61,6 +64,7 @@ class CaptureService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         if (instance === this) {
+            Journal.note("service off")
             instance = null
             running.value = false
             capture.stop()
@@ -100,9 +104,17 @@ class CaptureService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        val button = button(event) ?: return false
+        val button = button(event) ?: return false.also { noteUnused(event) }
         if (event.action == KeyEvent.ACTION_UP) return engine.up(button)
         return if (event.repeatCount > 0) engine.consumed(button) else engine.down(button)
+    }
+
+    private val unused = HashSet<Pair<Int, Int>>()
+
+    /** A key no combo can use, noted the first time: the Home or brand button of an untried device may be one. Never what is typed. */
+    private fun noteUnused(event: KeyEvent) {
+        if (event.isPrintingKey || !unused.add(event.deviceId to event.keyCode)) return
+        Journal.note("unused key ${KeyEvent.keyCodeToString(event.keyCode)}, scan code ${event.scanCode}, from ${event.device?.name}")
     }
 
     private fun button(event: KeyEvent): Button? {
@@ -150,6 +162,7 @@ class CaptureService : AccessibilityService() {
 
     fun perform(action: Action) {
         if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return
+        Journal.note("combo $action")
         when (action) {
             Action.SHOT -> capture.screenshot(Target.BOTH)
             Action.SHOT_TOP -> capture.screenshot(Target.TOP)

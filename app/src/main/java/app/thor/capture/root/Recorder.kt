@@ -150,7 +150,8 @@ internal fun <T> leading(new: List<T>, before: List<T>) = new.firstOrNull { it i
  * replies are `STARTED <fps> <box>...` (the rate the
  * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `KEPT <saved> <missed>` every five
  * seconds and at the end (the pictures since the last one, of the screen that showed most), `SAVED [reason]`,
- * `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes
+ * `ERR cause` (`ERR reason: cause` when a failure had already ended the recording), and before any of them `LOG text` for the
+ * app's journal. A failure while recording still finishes
  * the file: `SAVED` with the failure as its reason.
  * The app then adds the capture record; if it is gone by then, the recorder adds where the screens sit.
  */
@@ -197,6 +198,7 @@ object Recorder {
             val places = record(output, displays.split(',').map { it.toInt() }, audio, fps.toInt(), size.toInt())
             if (!report("SAVED $reason".trim())) addPlaces(output, places)
         } catch (t: Throwable) {
+            note(t.stackTraceToString())
             val last = (t.cause ?: t).toString().replace('\n', ' ')
             report("ERR ${if (reason.isEmpty()) last else "$reason: $last"}")
             code = 1
@@ -222,7 +224,10 @@ object Recorder {
         Class.forName("android.os.IPowerManager").getMethod("setPowerBoost", int, int).invoke(manager, 0, 0)
     }
 
+    private fun note(text: String) = text.trim().lines().forEach { report("LOG $it") }
+
     /** False when the app is no longer there to read it. */
+    @Synchronized
     private fun report(line: String) = runCatching { socket!!.outputStream.write("$line\n".toByteArray()) }.isSuccess
 
     private fun addPlaces(output: FileDescriptor, places: List<Box>) {
@@ -252,6 +257,7 @@ object Recorder {
 
     private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int): List<Box> {
         val screens = ids.map(::Screen)
+        note(screens.joinToString { "display ${it.id}: ${it.width}x${it.height}, rotation ${it.rotation}" })
         // needs the main looper, and a failure here must end the run before anything is written
         val context = systemContext()
         val sound = audio != "none"
@@ -359,7 +365,10 @@ object Recorder {
 
     /** A failure ends the recording, keeping what was recorded so far. */
     private fun guard(block: () -> Unit) {
-        runCatching(block).onFailure { fail((it.cause ?: it).toString().replace('\n', ' ')) }
+        runCatching(block).onFailure {
+            note(it.stackTraceToString())
+            fail((it.cause ?: it).toString().replace('\n', ' '))
+        }
     }
 
     /** Several threads can fail at once: the first cause is the one reported. */
@@ -398,8 +407,10 @@ object Recorder {
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val input = codec.createInputSurface()
                 codec.start()
+                note("${codec.name}: ${width}x$height at $rate fps")
                 return Triple(codec, input, rate)
             } catch (e: Exception) {
+                note("no ${width}x$height at $rate fps: $e")
                 codec.release()
                 error = e
             }

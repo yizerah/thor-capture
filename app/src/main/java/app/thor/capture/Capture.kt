@@ -25,13 +25,13 @@ import android.os.Looper
 import android.os.Process
 import android.provider.MediaStore
 import android.util.DisplayMetrics
-import android.util.Log
 import android.view.Display
 import android.view.Surface
 import android.view.accessibility.AccessibilityWindowInfo
 import app.thor.capture.core.Access
 import app.thor.capture.core.Box
 import app.thor.capture.core.CaptureTag
+import app.thor.capture.core.Journal
 import app.thor.capture.core.Prefs
 import app.thor.capture.core.SaveFolder
 import app.thor.capture.core.bottom
@@ -128,7 +128,9 @@ class Capture(private val service: CaptureService) {
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(GameTool.DEADLINE)
             runCatching { read.get(GameTool.DEADLINE, TimeUnit.MILLISECONDS) }.getOrNull()?.let { (top, low) ->
                 val left = (deadline - System.nanoTime()).coerceAtLeast(0)
-                val found = runCatching { games.get(left, TimeUnit.NANOSECONDS) }.getOrDefault(emptyMap())
+                val found = runCatching { games.get(left, TimeUnit.NANOSECONDS) }
+                    .onFailure { Journal.note("no game names", it) }.getOrDefault(emptyMap())
+                Journal.note("apps: $top, $low; games named for ${found.keys}")
                 fun shown(pkg: String?) = pkg?.let { CaptureTag.Shown(it, found[it]) }
                 CaptureTag.json(shown(top), shown(low), fps, places.takeIf { it.size == 2 })
             } ?: CaptureTag.placesOnly(places)
@@ -190,6 +192,7 @@ class Capture(private val service: CaptureService) {
                     }
 
                     override fun onFailure(error: Int) {
+                        Journal.note("screenshot of display ${ids[index]} failed: $error")
                         busy = false
                         service.say(R.string.msg_shot_failed)
                     }
@@ -227,6 +230,7 @@ class Capture(private val service: CaptureService) {
             }.onFailure { service.contentResolver.delete(uri, null, null) }.getOrThrow()
         }
         busy = false
+        saved.onSuccess { Journal.note("screenshot saved: $target") }.onFailure { Journal.note("screenshot failed", it) }
         service.say(if (saved.isSuccess) R.string.msg_shot_saved else R.string.msg_shot_failed)
     }
 
@@ -250,9 +254,11 @@ class Capture(private val service: CaptureService) {
         thread(name = "record") {
             runCatching { session(target, ids) }
                 .onFailure {
+                    Journal.note("recording failed", it)
                     val text = service.text(R.string.msg_record_failed, it.message ?: it.javaClass.simpleName)
                     service.say(text)
                     notifyEnded(text)
+                    Journal.note("system log:\n" + runCatching { Report.system(300) }.getOrElse(Throwable::toString))
                 }
             recorder = null
             recording = null
@@ -262,7 +268,7 @@ class Capture(private val service: CaptureService) {
     }
 
     private fun session(target: Target, ids: List<Int>) {
-        if (Access.confirm() == null) error(service.text(R.string.msg_no_access))
+        val access = Access.confirm() ?: error(service.text(R.string.msg_no_access))
         val folder = SaveFolder.RECORD.picked
         val uri = row(
             MediaStore.Video.Media.getContentUri(SaveFolder.volume(folder)), name(target, "mp4"), "video/mp4",
@@ -274,10 +280,9 @@ class Capture(private val service: CaptureService) {
             val fps = frameRate(Prefs.text("record_fps", "30").toIntOrNull() ?: 30, target, displays.topMaxHz())
             val socket = "${service.packageName}.record"
             LocalServerSocket(socket).use { server ->
-                val uid = Access.record(
-                    socket,
-                    "${Process.myUid()} ${ids.joinToString(",")} ${Prefs.text("record_audio", "device")} $fps ${Prefs.text("record_size", "0")}",
-                )
+                val args = "${Process.myUid()} ${ids.joinToString(",")} ${Prefs.text("record_audio", "device")} $fps ${Prefs.text("record_size", "0")}"
+                Journal.note("recording $target with $access: $args")
+                val uid = Access.record(socket, args)
                 // accept() has no timeout: connect to ourselves if the recorder never does
                 val give = Runnable { thread { runCatching { LocalSocket().use { it.connect(LocalSocketAddress(socket)) } } } }
                 main.postDelayed(give, 12_000)
@@ -291,8 +296,15 @@ class Capture(private val service: CaptureService) {
                         link.setFileDescriptorsForSend(null)
                     }
                     val replies = link.inputStream.bufferedReader()
+                    fun reply(): String {
+                        while (true) {
+                            val line = replies.readLine() ?: error("recorder ended")
+                            if (!line.startsWith("KEPT")) Journal.note("recorder: $line")
+                            if (!line.startsWith("LOG")) return line
+                        }
+                    }
                     link.soTimeout = 15_000
-                    var line = replies.readLine() ?: error("recorder ended")
+                    var line = reply()
                     var tag: (List<Box>) -> String? = { null }
                     var places = emptyList<Box>()
                     var kept = 0
@@ -312,7 +324,7 @@ class Capture(private val service: CaptureService) {
                         if (fps > 60) quicken(fps)
                         var told: Int? = null
                         while (true) {
-                            line = replies.readLine() ?: error("recorder ended")
+                            line = reply()
                             if (!line.startsWith("KEPT")) break
                             val (saved, missed) = line.removePrefix("KEPT ").split(' ').map(String::toInt)
                             kept += saved
@@ -320,15 +332,17 @@ class Capture(private val service: CaptureService) {
                             val now = loss(saved, missed)
                             if (now == told) continue
                             told = now
+                            Journal.note("frames missing: ${now ?: 0} %")
                             notifyRecording(since, now?.let { service.text(R.string.notif_missing, it) })
                         }
                     }
                     if (!line.startsWith("SAVED")) error(words(line.removePrefix("ERR ")))
                     runCatching {
                         tag(places)?.let { json -> service.contentResolver.openOutputStream(uri, "wa")!!.use { it.write(CaptureTag.mp4Box(json)) } }
-                    }
+                    }.onFailure { Journal.note("names not added to the recording", it) }
                     publish(uri)
                     saved = true
+                    Journal.note("recording saved: $kept frames, $lost missing")
                     val reason = line.removePrefix("SAVED").trim()
                     val seconds = (runCatching { duration(uri) }.getOrNull() ?: 0) / 1000
                     val ended = if (reason.isEmpty()) service.text(R.string.msg_record_saved, seconds / 60, seconds % 60)
@@ -383,6 +397,7 @@ class Capture(private val service: CaptureService) {
     private fun put(what: Borrowed, value: String): Boolean {
         val command = if (value == "null") "delete system ${what.setting}" else "put system ${what.setting} $value"
         val done = Access.exec("settings $command") != null
+        Journal.note("settings $command: $done")
         // a new rate turns the Thor's bottom screen dark for half a second, and another one meanwhile leaves it dark
         if (done && what != Borrowed.TOUCHES) Thread.sleep(HZ_GAP)
         return done
@@ -396,7 +411,7 @@ class Capture(private val service: CaptureService) {
             // the recorder may still be finishing its file, and after a boot the media storage may not be there yet
             var retries = 0
             while (!publishFinished() && ++retries <= RETRIES) Thread.sleep(RETRY_WAIT)
-            if (retries > RETRIES) Log.w("Capture", "recordings still unpublished after $RETRIES retries")
+            if (retries > RETRIES) Journal.note("recordings still unpublished after $RETRIES retries")
         }
     }
 

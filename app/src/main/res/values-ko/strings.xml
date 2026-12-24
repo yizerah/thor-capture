@@ -84,4 +84,9 @@
     <string name="folder_default">기본값</string>
     <string name="folder_rejected">%1$s 안의 폴더만 쓸 수 있어요.</string>
     <string name="capture_info_for">(%1$s용)</string>
+    <string name="log_title">문제 로그</string>
+    <string name="log_about">잘 안되는 것이 있으면 이 파일을 저장해 개발자에게 보내 주세요. 기기와 화면 정보, 앱 설정, 캡처·녹화 기록, 시스템의 최근 경고가 들어 있고, 다른 앱이나 파일의 이름이 있을 수 있어요. 저절로 전송되지는 않아요.</string>
+    <string name="log_save">Download 폴더에 저장</string>
+    <string name="log_saved">저장했어요: %1$s</string>
+    <string name="log_failed">저장하지 못했어요: %1$s</string>
 </resources>
