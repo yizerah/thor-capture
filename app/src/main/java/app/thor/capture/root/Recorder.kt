@@ -72,6 +72,7 @@ internal class Pace(private val frame: Long, screens: Int) {
     private val gather = if (screens > 1) frame / 4 else 0
     private var next = 0L
     private var since = 0L
+    private var free = 0L
 
     /** Nanoseconds to wait at [now], [ready] when a screen has a new picture; draw when none are left. */
     fun wait(now: Long, ready: Boolean): Long {
@@ -80,9 +81,55 @@ internal class Pace(private val frame: Long, screens: Int) {
         return maxOf(next - frame / 8, since + gather) - now
     }
 
-    fun drawn(now: Long) {
+    /** Whether the last drawing took too long to draw a picture that [came] when it was due. */
+    fun late(came: Long) = free > maxOf(next, came + gather)
+
+    /** A picture was drawn from [now] until [free]. */
+    fun drawn(now: Long, free: Long) {
         next = maxOf(next + frame, now)
         since = 0
+        this.free = free
+    }
+}
+
+/**
+ * Counts the pictures one screen showed while the recorder was still busy with an earlier one. Nothing tells it of them, so it goes
+ * by the time it was late, and by how far apart the pictures come. A screen that is slow or still by itself misses nothing.
+ */
+internal class Missed(private val frame: Long) {
+    // from pictures drawn so soon after they came that none can be missing before the next
+    private val apart = ArrayDeque<Long>()
+    private var came = 0L
+    private var drawn = 0L
+    private var busy = 0L
+    // for each late picture, how long before it came the last one was drawn
+    private val before = ArrayList<Long>()
+    private var saved = 0
+
+    fun drawn(now: Long, came: Long, late: Boolean) {
+        if (drawn - this.came < frame / 2 && drawn > 0) {
+            apart += came - this.came
+            if (apart.size > 31) apart.removeFirst()
+        }
+        if (late) {
+            busy += now - came
+            before += came - drawn
+        }
+        this.came = came
+        drawn = now
+        saved++
+    }
+
+    /** The pictures saved and missed since the last call. */
+    fun take(): Pair<Int, Int> {
+        val usual = maxOf(apart.sorted().getOrElse(apart.size / 2) { frame }, frame)
+        // a screen that was still until then missed nothing
+        val missed = ((busy + before.sumOf { minOf(it, usual) }) / usual).toInt() - before.size
+        return (saved to missed.coerceAtLeast(0)).also {
+            busy = 0
+            before.clear()
+            saved = 0
+        }
     }
 }
 
@@ -99,7 +146,10 @@ internal fun <T> leading(new: List<T>, before: List<T>) = new.firstOrNull { it i
  * `<appUid> <displays> <audio> <fps> <size>`: on the connection to the app, the app passes the output file descriptor with a
  * `GO` line, says `HZ` when it has changed the refresh rate, and ends the recording with `STOP` (or by going away);
  * replies are `STARTED <fps> <box>...` (the rate the
- * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
+ * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `KEPT <saved> <missed>` every five
+ * seconds and at the end (the pictures since the last one, of the screen that showed most), `SAVED [reason]`,
+ * `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes
+ * the file: `SAVED` with the failure as its reason.
  * The app then adds the capture record; if it is gone by then, the recorder adds where the screens sit.
  */
 object Recorder {
@@ -242,6 +292,12 @@ object Recorder {
 
         val frame = 1_000_000_000L / rate
         val pace = Pace(frame, sources.size)
+        val missed = sources.associateWith { Missed(frame) }
+        var told = System.nanoTime()
+        fun tell() {
+            val (saved, lost) = missed.values.map { it.take() }.maxBy { it.first + it.second }
+            report("KEPT $saved $lost")
+        }
         var shown = 0L
         fun draw(copied: Long) {
             shown = pictureTime(copied, System.nanoTime(), shown)
@@ -257,6 +313,10 @@ object Recorder {
                     checked = now
                     check(screens, output)
                 }
+                if (now - told > 5_000_000_000L) {
+                    told = now
+                    tell()
+                }
                 val ready = sources.any { it.fresh.get() > 0 }
                 val wait = pace.wait(now, ready)
                 if (wait > 0) {
@@ -266,14 +326,17 @@ object Recorder {
                 follow()
                 // each call takes one picture, and the last one of a still screen would wait in the queue for good
                 val new = sources.filter { source ->
+                    val came = source.came
                     val count = source.fresh.getAndSet(0)
+                    if (count > 0) missed.getValue(source).drawn(now, came, pace.late(came))
                     repeat(count) { source.texture.updateTexImage() }
                     count > 0
                 }
                 draw(leading(new, before).texture.timestamp)
                 before = new
-                pace.drawn(now)
+                pace.drawn(now, System.nanoTime())
             }
+            tell()
             // a still picture sends no new frames: draw at the end so the video lasts as long as the sound, and twice,
             // because the file gives the last frame the length of the gap before it
             repeat(2) {
@@ -484,9 +547,14 @@ object Recorder {
     private class Source(val screen: Screen, val id: Int, val area: Rect, handler: Handler, arrived: Semaphore) {
         var rotation = screen.rotation
         val fresh = AtomicInteger()
+
+        /** When the first of the [fresh] pictures came. */
+        @Volatile var came = 0L
+            private set
         val texture = SurfaceTexture(id).apply {
             setDefaultBufferSize(area.width(), area.height())
             setOnFrameAvailableListener({
+                if (fresh.get() == 0) came = System.nanoTime()
                 fresh.incrementAndGet()
                 arrived.release()
             }, handler)

@@ -188,6 +188,11 @@ class CaptureTest {
         assertEquals(30, frameRate(30, Target.BOTH, 60f))
     }
 
+    @Test fun onlyALossOfMoreThanATenthIsTold() {
+        assertEquals(listOf(null, null, null, 11, 28, 100), listOf(0 to 0, 150 to 0, 270 to 30, 267 to 33, 160 to 63, 0 to 2).map { (saved, missed) -> loss(saved, missed) })
+        assertEquals("ten hours at 120 fps", 25, loss(3_240_000, 1_080_000))
+    }
+
     @Test fun anUnrestoredSettingIsNotOverwritten() {
         assertEquals("0", toRemember("", "0"))
         assertEquals("60.0", toRemember("", "60.0"))

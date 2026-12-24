@@ -55,6 +55,9 @@ import kotlin.math.roundToInt
 fun frameRate(wanted: Int, target: Target, topHz: Float) =
     if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
 
+/** The percentage of frames a recording missed; null up to a tenth, which hardly shows. */
+fun loss(saved: Int, missed: Int) = if (missed * 10 <= saved + missed) null else (missed * 100f / (saved + missed)).roundToInt()
+
 /** A system setting changed while recording. Its own value waits under [kept], on disk, so a killed process still puts it back. */
 private enum class Borrowed(val setting: String, val kept: String) {
     TOUCHES("show_touches", "touches_before"),
@@ -292,19 +295,33 @@ class Capture(private val service: CaptureService) {
                     var line = replies.readLine() ?: error("recorder ended")
                     var tag: (List<Box>) -> String? = { null }
                     var places = emptyList<Box>()
+                    var kept = 0
+                    var lost = 0
                     if (line.startsWith("STARTED")) {
                         val started = line.removePrefix("STARTED").trim().split(' ')
-                        val fps = started[0].toIntOrNull()
+                        val fps = started[0].toInt()
                         places = started.drop(1).mapNotNull(Box::parse)
                         link.soTimeout = 0
                         recorder = link
-                        notifyRecording()
+                        val since = System.currentTimeMillis()
+                        notifyRecording(since)
                         if (stopWanted) stop()
                         // kept off the screen being recorded when only one is
                         service.overlays.pill(service.text(R.string.msg_recording), if (target == Target.BOTTOM) displays.top() else null)
                         tag = tag(ids, fps)
-                        if (fps != null && fps > 60) quicken(fps)
-                        line = replies.readLine() ?: error("recorder ended")
+                        if (fps > 60) quicken(fps)
+                        var told: Int? = null
+                        while (true) {
+                            line = replies.readLine() ?: error("recorder ended")
+                            if (!line.startsWith("KEPT")) break
+                            val (saved, missed) = line.removePrefix("KEPT ").split(' ').map(String::toInt)
+                            kept += saved
+                            lost += missed
+                            val now = loss(saved, missed)
+                            if (now == told) continue
+                            told = now
+                            notifyRecording(since, now?.let { service.text(R.string.notif_missing, it) })
+                        }
                     }
                     if (!line.startsWith("SAVED")) error(words(line.removePrefix("ERR ")))
                     runCatching {
@@ -313,8 +330,10 @@ class Capture(private val service: CaptureService) {
                     publish(uri)
                     saved = true
                     val reason = line.removePrefix("SAVED").trim()
-                    val text = if (reason.isEmpty()) service.text(R.string.msg_record_saved)
+                    val seconds = (runCatching { duration(uri) }.getOrNull() ?: 0) / 1000
+                    val ended = if (reason.isEmpty()) service.text(R.string.msg_record_saved, seconds / 60, seconds % 60)
                         else service.text(R.string.msg_record_stopped, words(reason))
+                    val text = listOfNotNull(ended, loss(kept, lost)?.let { service.text(R.string.msg_record_missing, it) }).joinToString("\n")
                     service.say(text)
                     notifyEnded(text, uri)
                 }
@@ -381,6 +400,12 @@ class Capture(private val service: CaptureService) {
         }
     }
 
+    /** Milliseconds, or null for a file that was not finalized. */
+    private fun duration(uri: Uri) = MediaMetadataRetriever().use {
+        it.setDataSource(service, uri)
+        it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+    }
+
     /** False when a pending recording cannot be published yet, or the media storage cannot be read yet. */
     private fun publishFinished(): Boolean {
         var all = true
@@ -391,12 +416,9 @@ class Capture(private val service: CaptureService) {
                 while (cursor.moveToNext()) {
                     // a row on an SD card can only be updated through its own volume
                     val uri = Uri.withAppendedPath(MediaStore.Video.Media.getContentUri(cursor.getString(1)), cursor.getString(0))
-                    // only a finalized file has a duration; anything else is left to expire
+                    // anything unfinished is left to expire
                     val published = runCatching {
-                        MediaMetadataRetriever().use {
-                            it.setDataSource(service, uri)
-                            it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) != null
-                        }.also { playable -> if (playable) publish(uri) }
+                        (duration(uri) != null).also { playable -> if (playable) publish(uri) }
                     }.getOrDefault(false)
                     if (!published) all = false
                 }
@@ -409,11 +431,14 @@ class Capture(private val service: CaptureService) {
         it.createNotificationChannel(NotificationChannel(CHANNEL, service.text(R.string.record_options), NotificationManager.IMPORTANCE_LOW))
     }
 
-    private fun notifyRecording() {
+    private fun notifyRecording(since: Long, text: String? = null) {
         val stop = PendingIntent.getBroadcast(service, 0, Intent(STOP).setPackage(service.packageName), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(service, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_recording)
             .setContentTitle(service.text(R.string.notif_recording))
+            .setContentText(text)
+            .setStyle(text?.let { Notification.BigTextStyle().bigText(it) })
+            .setWhen(since)
             .setUsesChronometer(true)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, service.text(R.string.notif_stop), stop).build())

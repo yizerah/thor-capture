@@ -97,7 +97,7 @@ class Overlays(private val service: CaptureService) {
                 }
             }
             pill = shown
-            main.postDelayed({ if (pill === shown) hidePill() }, 2200)
+            main.postDelayed({ if (pill === shown) hidePill() }, 2200L * text.lines().size)
         }
     }
 
