@@ -117,7 +117,6 @@ class RecorderTest {
         var next = 1_000_000_000L
         var free = 0L
         var saved = 0
-        var lost = 0
         while (next < (SECONDS + 1) * 1_000_000_000L) {
             // only one picture can wait for a recorder that is busy: those after it are never sent
             val came = next
@@ -126,10 +125,9 @@ class RecorderTest {
             pace.drawn(now)
             free = now + (busy * 1e6).toLong()
             saved++
-            lost += missed.take()
             while (next <= now) next += (1e9 / shown).toLong()
         }
-        return saved / SECONDS.toDouble() to lost / SECONDS.toDouble()
+        return saved / SECONDS.toDouble() to missed.take() / SECONDS.toDouble()
     }
 
     @Test fun aRecorderThatKeepsUpMissesNothing() {

@@ -98,7 +98,8 @@ internal class Missed(private val frame: Long) {
     private val apart = ArrayDeque<Long>()
     private var came = 0L
     private var drawn = 0L
-    private var missed = 0.0
+    private var busy = 0L
+    private var times = 0
 
     fun drawn(now: Long, came: Long, late: Boolean) {
         if (drawn - this.came < frame / 2 && drawn > 0) {
@@ -106,15 +107,21 @@ internal class Missed(private val frame: Long) {
             if (apart.size > 31) apart.removeFirst()
         }
         if (late) {
-            val usual = apart.sorted().getOrElse(apart.size / 2) { frame }
-            missed = maxOf(missed + (now - drawn).toDouble() / maxOf(usual, frame) - 1, -1.0)
+            busy += now - drawn
+            times++
         }
         this.came = came
         drawn = now
     }
 
     /** The pictures missed since the last call. */
-    fun take() = missed.toInt().coerceAtLeast(0).also { missed -= it }
+    fun take(): Int {
+        val usual = apart.sorted().getOrElse(apart.size / 2) { frame }
+        val missed = (busy / maxOf(usual, frame)).toInt() - times
+        busy = 0
+        times = 0
+        return missed.coerceAtLeast(0)
+    }
 }
 
 /** The time to give a picture copied at [copied] and drawn at [now]: always later than the [last], and [now] if the copy has no usable time. */
@@ -130,8 +137,8 @@ internal fun <T> leading(new: List<T>, before: List<T>) = new.firstOrNull { it i
  * `<appUid> <displays> <audio> <fps> <size>`: on the connection to the app, the app passes the output file descriptor with a
  * `GO` line, says `HZ` when it has changed the refresh rate, and ends the recording with `STOP` (or by going away);
  * replies are `STARTED <fps> <box>...` (the rate the
- * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `KEPT <saved> <missed>` every second (the
- * pictures since the last one), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
+ * encoder took, then where each screen sits in the file as `left,top,right,bottom`), `KEPT <saved> <missed>` every five
+ * seconds and at the end (the pictures since the last one), `SAVED [reason]`, `ERR cause` (`ERR reason: cause` when a failure had already ended the recording). A failure while recording still finishes the file: `SAVED` with the failure as its reason.
  * The app then adds the capture record; if it is gone by then, the recorder adds where the screens sit.
  */
 object Recorder {
@@ -277,6 +284,7 @@ object Recorder {
         val pace = Pace(frame, sources.size)
         val missed = Missed(frame)
         var saved = 0
+        var told = System.nanoTime()
         var free = 0L
         fun tell() {
             report("KEPT $saved ${missed.take()}")
@@ -296,6 +304,9 @@ object Recorder {
                 if (now - checked > 1_000_000_000L) {
                     checked = now
                     check(screens, output)
+                }
+                if (now - told > 5_000_000_000L) {
+                    told = now
                     tell()
                 }
                 val ready = sources.any { it.fresh.get() > 0 }

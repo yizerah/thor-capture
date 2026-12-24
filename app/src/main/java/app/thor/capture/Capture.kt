@@ -55,27 +55,8 @@ import kotlin.math.roundToInt
 fun frameRate(wanted: Int, target: Target, topHz: Float) =
     if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
 
-/** The pictures a recording saves and misses, second by second. */
-class Kept {
-    private val recent = ArrayDeque<Pair<Int, Int>>()
-    private var saved = 0
-    private var missed = 0
-
-    fun add(saved: Int, missed: Int) {
-        this.saved += saved
-        this.missed += missed
-        recent += saved to missed
-        if (recent.size > 5) recent.removeFirst()
-    }
-
-    /** Whether more than a tenth of the last seconds is missing. */
-    fun missingLately() = many(recent.sumOf { it.first }, recent.sumOf { it.second })
-
-    /** The same for the whole recording. */
-    fun missing() = many(saved, missed)
-
-    private fun many(saved: Int, missed: Int) = missed * 10 > saved + missed
-}
+/** The percentage of frames a recording missed; null up to a tenth, which hardly shows. */
+fun loss(saved: Int, missed: Int) = if (missed * 10 <= saved + missed) null else (missed * 100f / (saved + missed)).roundToInt()
 
 /** A system setting changed while recording. Its own value waits under [kept], on disk, so a killed process still puts it back. */
 private enum class Borrowed(val setting: String, val kept: String) {
@@ -314,8 +295,9 @@ class Capture(private val service: CaptureService) {
                     var line = replies.readLine() ?: error("recorder ended")
                     var tag: (List<Box>) -> String? = { null }
                     var places = emptyList<Box>()
-                    val pictures = Kept()
                     var seconds = 0L
+                    var kept = 0
+                    var lost = 0
                     if (line.startsWith("STARTED")) {
                         val started = line.removePrefix("STARTED").trim().split(' ')
                         val fps = started[0].toInt()
@@ -323,22 +305,24 @@ class Capture(private val service: CaptureService) {
                         link.soTimeout = 0
                         recorder = link
                         val since = System.currentTimeMillis()
-                        notifyRecording(since, service.text(R.string.notif_keeping))
+                        notifyRecording(since)
                         if (stopWanted) stop()
                         // kept off the screen being recorded when only one is
                         service.overlays.pill(service.text(R.string.msg_recording), if (target == Target.BOTTOM) displays.top() else null)
                         tag = tag(ids, fps)
                         if (fps > 60) quicken(fps)
-                        var told = false
+                        var told: Int? = null
                         while (true) {
                             line = replies.readLine() ?: error("recorder ended")
                             if (!line.startsWith("KEPT")) break
                             val (saved, missed) = line.removePrefix("KEPT ").split(' ').map(String::toInt)
-                            pictures.add(saved, missed)
+                            kept += saved
+                            lost += missed
                             seconds = (System.currentTimeMillis() - since) / 1000
-                            if (pictures.missingLately() == told) continue
-                            told = !told
-                            notifyRecording(since, service.text(if (told) R.string.notif_missing else R.string.notif_keeping))
+                            val now = loss(saved, missed)
+                            if (now == told) continue
+                            told = now
+                            notifyRecording(since, now?.let { service.text(R.string.notif_missing, it) })
                         }
                     }
                     if (!line.startsWith("SAVED")) error(words(line.removePrefix("ERR ")))
@@ -350,7 +334,7 @@ class Capture(private val service: CaptureService) {
                     val reason = line.removePrefix("SAVED").trim()
                     val ended = if (reason.isEmpty()) service.text(R.string.msg_record_saved, seconds / 60, seconds % 60)
                         else service.text(R.string.msg_record_stopped, words(reason))
-                    val text = if (pictures.missing()) "$ended\n${service.text(R.string.msg_record_missing)}" else ended
+                    val text = listOfNotNull(ended, loss(kept, lost)?.let { service.text(R.string.msg_record_missing, it) }).joinToString("\n")
                     service.say(text)
                     notifyEnded(text, uri)
                 }
@@ -445,13 +429,13 @@ class Capture(private val service: CaptureService) {
         it.createNotificationChannel(NotificationChannel(CHANNEL, service.text(R.string.record_options), NotificationManager.IMPORTANCE_LOW))
     }
 
-    private fun notifyRecording(since: Long, text: String) {
+    private fun notifyRecording(since: Long, text: String? = null) {
         val stop = PendingIntent.getBroadcast(service, 0, Intent(STOP).setPackage(service.packageName), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(service, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_recording)
             .setContentTitle(service.text(R.string.notif_recording))
             .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setStyle(text?.let { Notification.BigTextStyle().bigText(it) })
             .setWhen(since)
             .setUsesChronometer(true)
             .setOngoing(true)

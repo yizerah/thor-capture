@@ -44,7 +44,7 @@
     <string name="msg_recording">녹화를 시작했어요</string>
     <string name="msg_record_saved">녹화를 저장했어요. (%1$dm %2$02ds)</string>
     <string name="msg_record_stopped">녹화가 중간에 멈춰 저장했어요: %1$s</string>
-    <string name="msg_record_missing">녹화 중 기기 부하가 커서 놓친 프레임이 많아요.</string>
+    <string name="msg_record_missing">녹화 중 기기 부하가 커서 놓친 프레임이 많아요. (%1$d%% 프레임 손실)</string>
     <string name="msg_record_failed">녹화에 실패했어요: %1$s</string>
     <string name="msg_no_screen">그 화면이 꺼져 있거나 없어요</string>
     <string name="msg_no_access">녹화에는 root나 Shizuku가 필요해요. Thor Capture를 열어 설정해 주세요</string>
@@ -53,8 +53,7 @@
     <string name="reason_storage">저장 공간 부족</string>
     <string name="reason_shizuku">Shizuku가 꺼짐</string>
     <string name="notif_recording">화면 녹화 중</string>
-    <string name="notif_keeping">놓치는 장면이 거의 없어요</string>
-    <string name="notif_missing">기기 부하가 커요. 저장된 동영상 프레임이 설정값에 못 미칠 수 있어요.</string>
+    <string name="notif_missing">기기 부하가 커요. 저장된 동영상 프레임이 설정값에 못 미칠 수 있어요. (약 %1$d%% 프레임 손실)</string>
     <string name="notif_stop">정지</string>
     <string name="press_once">한 번</string>
     <string name="press_double">두 번</string>
