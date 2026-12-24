@@ -42,9 +42,9 @@
     <string name="msg_shot_saved">Screenshot saved</string>
     <string name="msg_shot_failed">Screenshot failed</string>
     <string name="msg_recording">Recording started</string>
-    <string name="msg_record_saved">Recording saved</string>
+    <string name="msg_record_saved">Recording saved. (%1$dm %2$02ds)</string>
     <string name="msg_record_stopped">Recording stopped early and was saved: %1$s</string>
-    <string name="msg_record_choppy">The device could not keep up, so the video may look choppy (about %2$d of every %1$d frames saved)</string>
+    <string name="msg_record_missing">Many frames were missed because the device was under heavy load.</string>
     <string name="msg_record_failed">Recording failed: %1$s</string>
     <string name="msg_no_screen">That screen is off or not there</string>
     <string name="msg_no_access">Recording needs root or Shizuku. Open Thor Capture to set it up</string>
@@ -54,7 +54,7 @@
     <string name="reason_shizuku">Shizuku stopped</string>
     <string name="notif_recording">Recording the screen</string>
     <string name="notif_keeping">Hardly any frames are being missed</string>
-    <string name="notif_missing">Missing frames: about %2$d of every %1$d saved</string>
+    <string name="notif_missing">The device is under heavy load. The saved video may have a lower frame rate than you set.</string>
     <string name="notif_stop">Stop</string>
     <string name="press_once">Once</string>
     <string name="press_double">Twice</string>

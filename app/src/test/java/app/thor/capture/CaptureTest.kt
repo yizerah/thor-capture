@@ -184,19 +184,19 @@ class CaptureTest {
     }
 
     @Test fun onlyARealLossIsToldAndTheLastSecondsAreTheirOwn() {
-        val pictures = Kept(60)
-        assertEquals(null, pictures.lately())
+        val pictures = Kept()
+        fun told() = pictures.missingLately() to pictures.missing()
+        assertEquals(false to false, told())
         repeat(5) { pictures.add(0, 0) }
-        assertEquals(null, pictures.lately())
-        repeat(60) { pictures.add(55, 5) }
-        assertEquals(null, pictures.lately())
+        assertEquals(false to false, told())
+        repeat(60) { pictures.add(54, 6) }
+        assertEquals(false to false, told())
         repeat(5) { pictures.add(44, 16) }
-        assertEquals(44, pictures.lately())
-        assertEquals(null, pictures.inAll())
-        repeat(5) { pictures.add(60, 0) }
-        assertEquals(null, pictures.lately())
-        repeat(200) { pictures.add(20, 10) }
-        assertEquals(46, pictures.inAll())
+        assertEquals(true to true, told())
+        repeat(100) { pictures.add(60, 0) }
+        assertEquals(false to false, told())
+        repeat(5) { pictures.add(44, 16) }
+        assertEquals(true to false, told())
     }
 
     @Test fun anUnrestoredSettingIsNotOverwritten() {

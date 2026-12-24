@@ -55,8 +55,8 @@ import kotlin.math.roundToInt
 fun frameRate(wanted: Int, target: Target, topHz: Float) =
     if (wanted > 60 && (target == Target.BOTTOM || topHz < 119f)) 60 else wanted
 
-/** The pictures a recording at [fps] saves and misses, second by second. */
-class Kept(private val fps: Int) {
+/** The pictures a recording saves and misses, second by second. */
+class Kept {
     private val recent = ArrayDeque<Pair<Int, Int>>()
     private var saved = 0
     private var missed = 0
@@ -68,16 +68,13 @@ class Kept(private val fps: Int) {
         if (recent.size > 5) recent.removeFirst()
     }
 
-    /** How many of every [fps] pictures were saved in the last seconds; null when hardly any is missing. */
-    fun lately() = share(recent.sumOf { it.first }, recent.sumOf { it.second })
+    /** Whether more than a tenth of the last seconds is missing. */
+    fun missingLately() = many(recent.sumOf { it.first }, recent.sumOf { it.second })
 
     /** The same for the whole recording. */
-    fun inAll() = share(saved, missed)
+    fun missing() = many(saved, missed)
 
-    private fun share(saved: Int, missed: Int): Int? {
-        val all = saved + missed
-        return if (missed * 10 <= all) null else (fps.toFloat() * saved / all).roundToInt()
-    }
+    private fun many(saved: Int, missed: Int) = missed * 10 > saved + missed
 }
 
 /** A system setting changed while recording. Its own value waits under [kept], on disk, so a killed process still puts it back. */
@@ -317,7 +314,8 @@ class Capture(private val service: CaptureService) {
                     var line = replies.readLine() ?: error("recorder ended")
                     var tag: (List<Box>) -> String? = { null }
                     var places = emptyList<Box>()
-                    var choppy: String? = null
+                    val pictures = Kept()
+                    var seconds = 0L
                     if (line.startsWith("STARTED")) {
                         val started = line.removePrefix("STARTED").trim().split(' ')
                         val fps = started[0].toInt()
@@ -331,19 +329,17 @@ class Capture(private val service: CaptureService) {
                         service.overlays.pill(service.text(R.string.msg_recording), if (target == Target.BOTTOM) displays.top() else null)
                         tag = tag(ids, fps)
                         if (fps > 60) quicken(fps)
-                        val pictures = Kept(fps)
-                        var told: Int? = null
+                        var told = false
                         while (true) {
                             line = replies.readLine() ?: error("recorder ended")
                             if (!line.startsWith("KEPT")) break
                             val (saved, missed) = line.removePrefix("KEPT ").split(' ').map(String::toInt)
                             pictures.add(saved, missed)
-                            val now = pictures.lately()
-                            if (now == told) continue
-                            told = now
-                            notifyRecording(since, if (now == null) service.text(R.string.notif_keeping) else service.text(R.string.notif_missing, fps, now))
+                            seconds = (System.currentTimeMillis() - since) / 1000
+                            if (pictures.missingLately() == told) continue
+                            told = !told
+                            notifyRecording(since, service.text(if (told) R.string.notif_missing else R.string.notif_keeping))
                         }
-                        choppy = pictures.inAll()?.let { service.text(R.string.msg_record_choppy, fps, it) }
                     }
                     if (!line.startsWith("SAVED")) error(words(line.removePrefix("ERR ")))
                     runCatching {
@@ -352,9 +348,9 @@ class Capture(private val service: CaptureService) {
                     publish(uri)
                     saved = true
                     val reason = line.removePrefix("SAVED").trim()
-                    val ended = if (reason.isEmpty()) service.text(R.string.msg_record_saved)
+                    val ended = if (reason.isEmpty()) service.text(R.string.msg_record_saved, seconds / 60, seconds % 60)
                         else service.text(R.string.msg_record_stopped, words(reason))
-                    val text = listOfNotNull(ended, choppy).joinToString("\n")
+                    val text = if (pictures.missing()) "$ended\n${service.text(R.string.msg_record_missing)}" else ended
                     service.say(text)
                     notifyEnded(text, uri)
                 }
@@ -455,6 +451,7 @@ class Capture(private val service: CaptureService) {
             .setSmallIcon(R.drawable.ic_stat_recording)
             .setContentTitle(service.text(R.string.notif_recording))
             .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setWhen(since)
             .setUsesChronometer(true)
             .setOngoing(true)
