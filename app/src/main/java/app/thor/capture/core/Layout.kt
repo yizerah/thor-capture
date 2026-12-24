@@ -21,8 +21,8 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 /** The sizes to choose from for a screen with this [shortSide]: its own (0), then the next two below it. */
 fun sizes(shortSide: Int) = listOf(0) + listOf(720, 480, 360).filter { it < shortSide }.take(2)
 
-/** The scale that brings a screen's [shortSide] down to [size]; a smaller screen is never enlarged. */
-fun shrink(size: Int, shortSide: Int) = if (size == 0) 1f else minOf(1f, size / shortSide.toFloat())
+/** The scale for all screens that brings the largest of their [shortSides] down to [size]; a smaller screen is never enlarged. */
+fun shrink(size: Int, shortSides: List<Int>) = if (size == 0) 1f else minOf(1f, size / shortSides.max().toFloat())
 
 /** Screens of the given (width, height), stacked from the top and centred across the widest one. */
 fun stack(sizes: List<Pair<Int, Int>>): List<Box> {

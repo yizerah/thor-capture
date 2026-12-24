@@ -169,11 +169,16 @@ class CaptureTest {
     }
 
     @Test fun aSizeNeverEnlargesAScreen() {
-        assertEquals(1f, shrink(0, 1080))
-        assertEquals(720 / 1080f, shrink(720, 1080))
-        assertEquals(1f, shrink(720, 720))
-        assertEquals(1f, shrink(720, 480))
-        assertEquals(1f, shrink(480, 480))
+        assertEquals(1f, shrink(0, listOf(1080)))
+        assertEquals(720 / 1080f, shrink(720, listOf(1080)))
+        assertEquals(1f, shrink(720, listOf(720)))
+        assertEquals(1f, shrink(720, listOf(480)))
+        assertEquals(1f, shrink(480, listOf(480, 480)))
+    }
+
+    @Test fun theLargerScreenGetsTheChosenSize() {
+        assertEquals(720 / 1080f, shrink(720, listOf(1080, 960)))
+        assertEquals(720 / 1080f, shrink(720, listOf(960, 1080)))
     }
 
     @Test fun fastRatesNeedA120HzTopScreen() {
