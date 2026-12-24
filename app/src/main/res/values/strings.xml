@@ -53,7 +53,7 @@
     <string name="reason_storage">storage is almost full</string>
     <string name="reason_shizuku">Shizuku stopped</string>
     <string name="notif_recording">Recording the screen</string>
-    <string name="notif_missing">The device is under heavy load. The saved video may have a lower frame rate than you set. (about %1$d%% frame loss)</string>
+    <string name="notif_missing">The device is under heavy load. (about %1$d%% frame loss) The saved video may have a lower frame rate than you set.</string>
     <string name="notif_stop">Stop</string>
     <string name="press_once">Once</string>
     <string name="press_double">Twice</string>
