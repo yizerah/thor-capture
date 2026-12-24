@@ -42,7 +42,7 @@ Android 13 or later. Supported devices:
 - **Anbernic RG DDS** (beta)
 - **Anbernic RG DS** (beta)
 
-Only the AYN Thor has been tested on real hardware.
+Only the AYN Thor has been tested on real hardware. Thor Capture may not work properly on the Anbernic devices.
 
 Recording and game names need the device's script service. On the AYN Thor, turn **Force SELinux** off. While it is off, any other installed app can use the same service to run commands as root, so install only apps you trust and turn it back on when you do not need it. Where neither this service nor root is available, as expected on the Anbernic devices, recording works through the [Shizuku](https://shizuku.rikka.app/download/) app.
 
