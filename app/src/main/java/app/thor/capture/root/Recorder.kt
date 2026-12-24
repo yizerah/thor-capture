@@ -68,8 +68,9 @@ internal fun sameShape(aWidth: Int, aHeight: Int, bWidth: Int, bHeight: Int) =
 
 /** Times the drawing by the pictures the [screens] send, at most one per [frame] on average. */
 internal class Pace(private val frame: Long, screens: Int) {
-    // two screens send theirs one after the other: wait a little, to draw them together
-    private val gather = if (screens > 1) frame / 4 else 0
+    // two screens send theirs one after the other: wait a little, to draw them together, unless drawing itself takes long
+    private val together = if (screens > 1) frame / 4 else 0
+    private var gather = together
     private var next = 0L
     private var since = 0L
     private var free = 0L
@@ -89,6 +90,7 @@ internal class Pace(private val frame: Long, screens: Int) {
         next = maxOf(next + frame, now)
         since = 0
         this.free = free
+        gather = if (free - now > frame / 2) 0 else together
     }
 }
 
