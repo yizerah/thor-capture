@@ -29,7 +29,7 @@ A screenshot of both screens comes out as one picture:
 
 | Screenshot settings | Recording settings |
 |---|---|
-| <img src="img/screenshot-settings.png" alt="Screenshot settings" width="350"> | <img src="img/recording-settings.png" alt="Recording settings" width="410"> |
+| <img src="img/screenshot-settings.png" alt="Screenshot settings" width="375"> | <img src="img/recording-settings.png" alt="Recording settings" width="385"> |
 
 ## Requirements
 
