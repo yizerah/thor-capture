@@ -36,11 +36,11 @@ A screenshot of both screens comes out as one picture:
 Android 13 or later. Supported devices:
 
 - **AYN Thor**
-- **Retroid Pocket Duo**
-- **Retroid Pocket Duo Lite**
-- **Retroid Pocket Duo Lite Plus**
-- **Anbernic RG DDS**
-- **Anbernic RG DS**
+- **Retroid Pocket Duo** (beta)
+- **Retroid Pocket Duo Lite** (beta)
+- **Retroid Pocket Duo Lite Plus** (beta)
+- **Anbernic RG DDS** (beta)
+- **Anbernic RG DS** (beta)
 
 Only the AYN Thor has been tested on real hardware.
 
