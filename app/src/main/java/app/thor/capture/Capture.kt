@@ -252,18 +252,18 @@ class Capture(private val service: CaptureService) {
         recording = target
         stopWanted = false
         thread(name = "record") {
-            runCatching { session(target, ids) }
+            val ended = runCatching { session(target, ids) }
                 .onFailure {
                     Journal.note("recording failed", it)
                     val text = service.text(R.string.msg_record_failed, it.message ?: it.javaClass.simpleName)
                     service.say(text)
                     notifyEnded(text)
-                    Journal.note("system log:\n" + runCatching { Report.system(300) }.getOrElse(Throwable::toString))
                 }
             recorder = null
             recording = null
             service.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION)
             putBack()
+            if (ended.isFailure) Journal.note("system log:\n" + runCatching { Report.system(30_000) }.getOrElse(Throwable::toString))
         }
     }
 

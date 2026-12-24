@@ -30,14 +30,17 @@ object Report {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
         })!!
-        context.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) }
+        runCatching { context.contentResolver.openOutputStream(uri)!!.use { it.write(text.toByteArray()) } }
+            .onFailure { context.contentResolver.delete(uri, null, null) }.getOrThrow()
         return name
     }
 
-    /** The last [lines] the system logged as a warning or worse; without root or Shizuku only this app's own. */
-    fun system(lines: Int): String {
-        val command = "logcat -d -v threadtime '*:W' | tail -n $lines | cut -c1-300"
-        return Access.exec(command) ?: start("sh", "-c", command).inputStream.bufferedReader().readText()
+    /** The last [bytes] of the warnings and errors the system logged, 40 lines for each tag; without root or Shizuku only this app's own. */
+    fun system(bytes: Int): String {
+        // the Thor's root service answers with one line of at most 64 KB
+        val command = "logcat -d -v threadtime '*:W' | tac | awk 'n[\$6]++<40' | head -c $bytes | tac | tr '\\n' '\\036'"
+        val line = Access.exec(command) ?: start("sh", "-c", command).inputStream.bufferedReader().readText()
+        return line.replace('\u001e', '\n')
     }
 
     private fun text(context: Context) = listOf(
@@ -72,7 +75,7 @@ object Report {
             context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10).joinToString("\n")
         },
         part("Journal") { Journal.text() },
-        part("System log") { system(800) },
+        part("System log") { system(60_000) },
     ).joinToString("\n")
 
     /** One that cannot be read says why, and the others are still there. */

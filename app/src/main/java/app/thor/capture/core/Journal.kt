@@ -22,7 +22,7 @@ class Rolling(private val file: File, private val limit: Long) {
     fun text() = listOf(older, file).filter(File::exists).joinToString("") { it.readText() }
 }
 
-/** What the app did and what went wrong, kept inside the app. Nothing here leaves the device by itself. */
+/** What the app did and what went wrong, kept inside the app and out of Android's backup. */
 object Journal {
     private const val HALF = 256L shl 10
     private val time = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss.SSS")
@@ -31,7 +31,7 @@ object Journal {
     @Synchronized
     fun init(ctx: Context) {
         if (kept != null) return
-        kept = Rolling(File(ctx.applicationContext.filesDir, "journal.txt"), HALF)
+        kept = Rolling(File(ctx.applicationContext.noBackupFilesDir, "journal.txt"), HALF)
         val before = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             note("crash in ${thread.name}", error)
@@ -40,8 +40,10 @@ object Journal {
     }
 
     fun note(text: String, error: Throwable? = null) {
-        val trace = error?.let { "\n" + it.stackTraceToString().trimEnd() }.orEmpty()
-        runCatching { kept?.add("${LocalDateTime.now().format(time)} $text$trace") }
+        runCatching {
+            val trace = error?.let { "\n" + it.stackTraceToString().trimEnd() }.orEmpty()
+            kept?.add("${LocalDateTime.now().format(time)} $text$trace")
+        }
     }
 
     fun text() = kept?.text().orEmpty()

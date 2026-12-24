@@ -86,7 +86,7 @@
     <string name="folder_rejected">Only folders inside %1$s can be used.</string>
     <string name="capture_info_for">(for %1$s)</string>
     <string name="log_title">Problem log</string>
-    <string name="log_about">If something does not work, save this file and send it to the developer. It holds the device and its screens, this app\'s settings, what it did when you captured, and recent system warnings. Names of other apps and files can be in it. Nothing is sent by itself.</string>
+    <string name="log_about">If something does not work, save this file and send it to the developer. It holds the device, its screens and controllers, this app\'s settings, what it did when you captured, and warnings from the system and other apps. Names of apps, games, files and connected devices can be in it. Nothing is sent by itself.</string>
     <string name="log_save">Save to the Download folder</string>
     <string name="log_saved">Saved as %1$s</string>
     <string name="log_failed">Could not save: %1$s</string>
