@@ -1,5 +1,6 @@
 package app.thor.capture
 
+import app.thor.capture.root.Missed
 import app.thor.capture.root.Pace
 import app.thor.capture.root.landscapeRotation
 import app.thor.capture.root.leading
@@ -105,6 +106,43 @@ class RecorderTest {
     @Test fun aFasterScreenIsKeptToTheRateOfTheRecording() {
         for ((hz, fps) in listOf(60.0 to 30, 60.0 to 45, 120.0 to 30, 120.0 to 60)) for (every in listOf(intArrayOf(1), intArrayOf(1, 1))) {
             recorded(hz, fps, *every).forEach { assertEquals("$hz Hz, $fps fps, ${every.toList()}", fps.toDouble(), it.perSecond(), .15) }
+        }
+    }
+
+    /** Saved and missed pictures per second when a screen shows [shown] a second and each drawing keeps the recorder busy for [busy] ms. */
+    private fun missed(shown: Double, fps: Int, busy: Double): Pair<Double, Double> {
+        val frame = 1_000_000_000L / fps
+        val pace = Pace(frame, 1)
+        val missed = Missed(frame)
+        var next = 1_000_000_000L
+        var free = 0L
+        var saved = 0
+        var lost = 0
+        while (next < (SECONDS + 1) * 1_000_000_000L) {
+            // only one picture can wait for a recorder that is busy: those after it are never sent
+            val came = next
+            val now = maxOf(came, free).let { it + maxOf(pace.wait(it, true), 0) }
+            missed.drawn(now, came, pace.late(free, came))
+            pace.drawn(now)
+            free = now + (busy * 1e6).toLong()
+            saved++
+            lost += missed.take()
+            while (next <= now) next += (1e9 / shown).toLong()
+        }
+        return saved / SECONDS.toDouble() to lost / SECONDS.toDouble()
+    }
+
+    @Test fun aRecorderThatKeepsUpMissesNothing() {
+        for (shown in listOf(24.0, 30.0, 45.0, 60.0, 90.0, 120.0)) for (fps in listOf(30, 60)) for (busy in listOf(1.0, 12.0)) {
+            assertEquals("$shown shown, $fps fps, busy $busy", 0.0, missed(shown, fps, busy).second, .2)
+        }
+    }
+
+    @Test fun picturesShownWhileTheRecorderIsBusyAreMissed() {
+        for ((shown, fps, busy) in listOf(Triple(60.0, 60, 25.0), Triple(60.0, 60, 40.0), Triple(45.0, 60, 30.0), Triple(30.0, 60, 45.0), Triple(60.0, 30, 45.0))) {
+            val (saved, lost) = missed(shown, fps, busy)
+            val real = 1 - saved / minOf(shown, fps.toDouble())
+            assertEquals("$shown shown, $fps fps, busy $busy, saved $saved", real, lost / (saved + lost), .08)
         }
     }
 

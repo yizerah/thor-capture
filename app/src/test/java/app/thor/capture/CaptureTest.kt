@@ -183,6 +183,22 @@ class CaptureTest {
         assertEquals(30, frameRate(30, Target.BOTH, 60f))
     }
 
+    @Test fun onlyARealLossIsToldAndTheLastSecondsAreTheirOwn() {
+        val pictures = Kept(60)
+        assertEquals(null, pictures.lately())
+        repeat(5) { pictures.add(0, 0) }
+        assertEquals(null, pictures.lately())
+        repeat(60) { pictures.add(55, 5) }
+        assertEquals(null, pictures.lately())
+        repeat(5) { pictures.add(44, 16) }
+        assertEquals(44, pictures.lately())
+        assertEquals(null, pictures.inAll())
+        repeat(5) { pictures.add(60, 0) }
+        assertEquals(null, pictures.lately())
+        repeat(200) { pictures.add(20, 10) }
+        assertEquals(46, pictures.inAll())
+    }
+
     @Test fun anUnrestoredSettingIsNotOverwritten() {
         assertEquals("0", toRemember("", "0"))
         assertEquals("60.0", toRemember("", "60.0"))
