@@ -3,7 +3,7 @@
 How much of its stated limit the video chip of each device needs for a recording at the original size, with nothing but the recording running.
 
 > [!NOTE]
-> These numbers are calculated, not measured. They cover only the video chip, which games hardly use, so they show whether a device can keep up with the recording, not how much a game slows down. Games and recording share the graphics chip, processor and memory, which this table does not include.
+> These numbers are calculated, not measured. They cover only the video chip, which games hardly use, so they show whether a device can keep up with the recording, not how much a game slows down. Games and recording share the graphics chip, processor and memory, which this table does not include: see [the measurements](#measured-on-the-ayn-thor) for that.
 
 | Device | Screens | 30 fps | 45 fps | 60 fps | 120 fps |
 |---|---|---|---|---|---|
@@ -37,3 +37,36 @@ The limits (16×16 blocks per second for H.264) come from the chip makers' own c
 
 ¹ Files for this chip give two limits; the lower one is used here. With the higher one the Thor Lite is equal to the Thor.
 ² From the file for the chip family, not from the device. A measurement of the same chip under Linux was slower than its limit, so the real share is likely higher than shown.
+
+## Measured on the AYN Thor
+
+How much a recording slows down what is running, and how much of it is missing from the video. Measured with 3DMark, which uses the graphics chip fully, and with a test program that draws a picture of a chosen weight.
+
+| Running | Recording | Frame rate | Missing from the video |
+|---|---|---|---|
+| **3DMark Wild Life** | none | 76 fps | – |
+| | top, 60 fps | 65 fps (−15 %) | 3 % |
+| | both, 30 fps | 65 fps (−15 %) | 0 % |
+| | both, 60 fps | 64 fps (−16 %) | 🟡 14–18 % |
+| | both, 120 fps | 64 fps (−16 %) | 🟡 18–22 % |
+| **3DMark Wild Life Extreme** | none | 22 fps | – |
+| | both, 60 fps | 21 fps (−5 %) | 4 % |
+| **Test program, held at 60 fps** | none | 60 fps | – |
+| | top, 60 fps | 60 fps | 1–2 % |
+| | both, 30 fps | 60 fps | 0 % |
+| | both, 60 fps | 60 fps | 0–2 % |
+| **Test program, as fast as it can** | none | 88 fps | – |
+| | top, 60 fps | 84 fps (−5 %) | 1–2 % |
+| | both, 30 fps | 80 fps (−10 %) | 0–1 % |
+| | both, 60 fps | 80 fps (−9 %) | 7–10 % |
+| | both, 120 fps | 80 fps (−9 %) | 🟡 16–18 % |
+| **The same with a heavier picture** | none | 49 fps | – |
+| | both, 60 fps | 46 fps (−5 %) | 🟡 13–23 % |
+
+"Missing" compares the video with the frames the top screen showed, counted up to the frame rate of the recording.
+
+- What is held at 60 fps and leaves the graphics chip some room (here about a quarter) keeps its 60 fps.
+- What uses the graphics chip fully slows down. The frame rate of the recording makes little difference, because Android 13 copies every new picture of the screen, no matter how many are saved.
+- For a heavy game, 30 fps is the safe choice. If more than about 10 % is missing, the app tells you after the recording.
+
+One Thor with Android 13, AYN's medium performance mode with the smart fan, the top screen at 120 Hz, original size, no sound. Two or more runs each. Real games and other devices will differ.
