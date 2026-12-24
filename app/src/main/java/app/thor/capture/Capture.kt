@@ -295,7 +295,6 @@ class Capture(private val service: CaptureService) {
                     var line = replies.readLine() ?: error("recorder ended")
                     var tag: (List<Box>) -> String? = { null }
                     var places = emptyList<Box>()
-                    var seconds = 0L
                     var kept = 0
                     var lost = 0
                     if (line.startsWith("STARTED")) {
@@ -318,7 +317,6 @@ class Capture(private val service: CaptureService) {
                             val (saved, missed) = line.removePrefix("KEPT ").split(' ').map(String::toInt)
                             kept += saved
                             lost += missed
-                            seconds = (System.currentTimeMillis() - since) / 1000
                             val now = loss(saved, missed)
                             if (now == told) continue
                             told = now
@@ -332,6 +330,7 @@ class Capture(private val service: CaptureService) {
                     publish(uri)
                     saved = true
                     val reason = line.removePrefix("SAVED").trim()
+                    val seconds = (runCatching { duration(uri) }.getOrNull() ?: 0) / 1000
                     val ended = if (reason.isEmpty()) service.text(R.string.msg_record_saved, seconds / 60, seconds % 60)
                         else service.text(R.string.msg_record_stopped, words(reason))
                     val text = listOfNotNull(ended, loss(kept, lost)?.let { service.text(R.string.msg_record_missing, it) }).joinToString("\n")
@@ -401,6 +400,12 @@ class Capture(private val service: CaptureService) {
         }
     }
 
+    /** Milliseconds, or null for a file that was not finalized. */
+    private fun duration(uri: Uri) = MediaMetadataRetriever().use {
+        it.setDataSource(service, uri)
+        it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+    }
+
     /** False when a pending recording cannot be published yet, or the media storage cannot be read yet. */
     private fun publishFinished(): Boolean {
         var all = true
@@ -411,12 +416,9 @@ class Capture(private val service: CaptureService) {
                 while (cursor.moveToNext()) {
                     // a row on an SD card can only be updated through its own volume
                     val uri = Uri.withAppendedPath(MediaStore.Video.Media.getContentUri(cursor.getString(1)), cursor.getString(0))
-                    // only a finalized file has a duration; anything else is left to expire
+                    // anything unfinished is left to expire
                     val published = runCatching {
-                        MediaMetadataRetriever().use {
-                            it.setDataSource(service, uri)
-                            it.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION) != null
-                        }.also { playable -> if (playable) publish(uri) }
+                        (duration(uri) != null).also { playable -> if (playable) publish(uri) }
                     }.getOrDefault(false)
                     if (!published) all = false
                 }

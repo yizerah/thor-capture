@@ -102,7 +102,8 @@ internal class Missed(private val frame: Long) {
     private var came = 0L
     private var drawn = 0L
     private var busy = 0L
-    private var times = 0
+    // for each late picture, how long before it came the last one was drawn
+    private val before = ArrayList<Long>()
     private var saved = 0
 
     fun drawn(now: Long, came: Long, late: Boolean) {
@@ -111,8 +112,8 @@ internal class Missed(private val frame: Long) {
             if (apart.size > 31) apart.removeFirst()
         }
         if (late) {
-            busy += now - drawn
-            times++
+            busy += now - came
+            before += came - drawn
         }
         this.came = came
         drawn = now
@@ -121,11 +122,12 @@ internal class Missed(private val frame: Long) {
 
     /** The pictures saved and missed since the last call. */
     fun take(): Pair<Int, Int> {
-        val usual = apart.sorted().getOrElse(apart.size / 2) { frame }
-        val missed = (busy / maxOf(usual, frame)).toInt() - times
+        val usual = maxOf(apart.sorted().getOrElse(apart.size / 2) { frame }, frame)
+        // a screen that was still until then missed nothing
+        val missed = ((busy + before.sumOf { minOf(it, usual) }) / usual).toInt() - before.size
         return (saved to missed.coerceAtLeast(0)).also {
             busy = 0
-            times = 0
+            before.clear()
             saved = 0
         }
     }

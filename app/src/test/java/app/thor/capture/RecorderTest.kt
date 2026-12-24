@@ -110,13 +110,19 @@ class RecorderTest {
     }
 
     /** Saved and missed pictures per second when a screen shows [shown] a second and each drawing keeps the recorder busy for [busy] ms. */
-    private fun missed(shown: Double, fps: Int, busy: Double): Pair<Double, Double> {
+    private fun missed(shown: Double, fps: Int, busy: Double, seconds: Int = SECONDS): Pair<Double, Double> {
         val frame = 1_000_000_000L / fps
         val pace = Pace(frame, 1)
         val missed = Missed(frame)
+        val counts = mutableListOf<Pair<Int, Int>>()
         var next = 1_000_000_000L
+        var told = next
         var free = 0L
-        while (next < (SECONDS + 1) * 1_000_000_000L) {
+        while (next < (seconds + 1) * 1_000_000_000L) {
+            if (next - told > 5_000_000_000L) {
+                told = next
+                counts += missed.take()
+            }
             // only one picture can wait for a recorder that is busy: those after it are never sent
             val came = next
             val now = maxOf(came, free).let { it + maxOf(pace.wait(it, true), 0) }
@@ -125,7 +131,65 @@ class RecorderTest {
             pace.drawn(now, free)
             while (next <= now) next += (1e9 / shown).toLong()
         }
-        return missed.take().let { (saved, lost) -> saved / SECONDS.toDouble() to lost / SECONDS.toDouble() }
+        counts += missed.take()
+        return counts.sumOf { it.first } / seconds.toDouble() to counts.sumOf { it.second } / seconds.toDouble()
+    }
+
+    @Test fun aScreenThatWasStillMissesNothing() {
+        val ms = 1_000_000L
+        val pace = Pace(16 * ms, 2)
+        var missed = Missed(16 * ms)
+        fun drawn(now: Long, came: Long) {
+            missed.drawn(now, came, pace.late(came))
+            pace.drawn(now, now + 10 * ms)
+        }
+        // its first picture comes while the other screen is being drawn
+        val start = 3_600_000 * ms
+        pace.drawn(start, start + 10 * ms)
+        drawn(start + 10 * ms, start + 5 * ms)
+        assertEquals(1 to 0, missed.take())
+        for (k in 2L..21L) drawn(start + 16 * k * ms, start + 16 * k * ms)
+        // and so does the one after a long pause
+        val again = start + 15_000 * ms
+        pace.drawn(again, again + 10 * ms)
+        drawn(again + 10 * ms, again + 5 * ms)
+        assertEquals(21 to 0, missed.take())
+        // or the first of many after a time with few
+        missed = Missed(16 * ms)
+        for (k in 1L..3L) drawn(again + 8_000 * k * ms, again + 8_000 * k * ms)
+        assertEquals(3 to 0, missed.take())
+        val moving = again + 32_000 * ms
+        pace.drawn(moving, moving + 10 * ms)
+        drawn(moving + 10 * ms, moving + 5 * ms)
+        for (k in 2L..100L) drawn(moving + 16 * k * ms, moving + 16 * k * ms)
+        assertEquals(100 to 0, missed.take())
+    }
+
+    @Test fun aShortRecordingTellsItsLossToo() {
+        val (saved, lost) = missed(30.0, 120, 45.0, 4)
+        assertEquals(1 - saved / 30, lost / (saved + lost), .05)
+    }
+
+    @Test fun aScreenDrawnInBetweenHidesNoLoss() {
+        val ms = 1_000_000L
+        val pace = Pace(16 * ms, 2)
+        val missed = Missed(16 * ms)
+        val counts = mutableListOf<Pair<Int, Int>>()
+        var free = 0L
+        repeat(90) { round ->
+            // of ten pictures the last three come while the other screen takes long
+            for (k in 0..6) {
+                val came = 1_000 * ms + (round * 10L + k) * 32 * ms
+                val now = maxOf(came, free)
+                missed.drawn(now, came, pace.late(came))
+                pace.drawn(now, now + 5 * ms)
+                free = now + 5 * ms + longArrayOf(33, 33, 33, 33, 33, 100, 5)[k] * ms
+                pace.drawn(now + 5 * ms, free)
+            }
+            if (round % 15 == 14) counts += missed.take()
+        }
+        assertEquals(90 * 7, counts.sumOf { it.first })
+        assertEquals(90 * 3.0, counts.sumOf { it.second }.toDouble(), 40.0)
     }
 
     @Test fun aRecorderThatKeepsUpMissesNothing() {
