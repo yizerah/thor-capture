@@ -38,7 +38,7 @@ The limits (16×16 blocks per second for H.264) come from the chip makers' own c
 ¹ Files for this chip give two limits; the lower one is used here. With the higher one the Thor Lite is equal to the Thor.
 ² From the file for the chip family, not from the device. A measurement of the same chip under Linux was slower than its limit, so the real share is likely higher than shown.
 
-## Measured on the AYN Thor (Thor Capture v1.1.1)
+## Measured on the AYN Thor (Thor Capture v1.2.0)
 
 How much a recording slows down what is running, and how much of it is missing from the video. Measured with 3DMark, which uses the graphics chip fully, and with a test program that draws a picture of a chosen weight.
 
