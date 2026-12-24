@@ -4,6 +4,7 @@ import app.thor.capture.root.Missed
 import app.thor.capture.root.Pace
 import app.thor.capture.root.landscapeRotation
 import app.thor.capture.root.leading
+import app.thor.capture.root.loudest
 import app.thor.capture.root.pictureTime
 import app.thor.capture.root.quarterTurns
 import app.thor.capture.root.sameShape
@@ -224,6 +225,13 @@ class RecorderTest {
                 assertEquals("$hz Hz, $behind ns, ${every.toList()}, longest", 1000 / hz, gaps.max(), 200 / hz)
             }
         }
+    }
+
+    @Test fun silenceIsToldFromSound() {
+        assertEquals(0, loudest(ShortArray(4), 4, 0))
+        assertEquals(32768, loudest(shortArrayOf(5, -32768, 9), 3, 0))
+        assertEquals(5, loudest(shortArrayOf(5, -32768, 9), 1, 3))
+        assertEquals(7, loudest(shortArrayOf(5), -3, 7))
     }
 }
 

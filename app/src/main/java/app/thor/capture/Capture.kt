@@ -126,7 +126,7 @@ class Capture(private val service: CaptureService) {
         thread { read.run(); games.run() }
         return { places ->
             val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(GameTool.DEADLINE)
-            runCatching { read.get(GameTool.DEADLINE, TimeUnit.MILLISECONDS) }.getOrNull()?.let { (top, low) ->
+            runCatching { read.get(GameTool.DEADLINE, TimeUnit.MILLISECONDS) }.onFailure { Journal.note("no app names", it) }.getOrNull()?.let { (top, low) ->
                 val left = (deadline - System.nanoTime()).coerceAtLeast(0)
                 val found = runCatching { games.get(left, TimeUnit.NANOSECONDS) }
                     .onFailure { Journal.note("no game names", it) }.getOrDefault(emptyMap())
@@ -143,8 +143,11 @@ class Capture(private val service: CaptureService) {
             .map { it.activityInfo.packageName }.toSet()
         val asked = apps.filter { it !in homes && Access.isPackage(it) }
         if (asked.isEmpty() || Access.level() != Access.Level.ROOT) return emptyMap()
-        val line = Access.tool(GameTool::class.java, asked.joinToString(" ")) ?: return emptyMap()
-        return line.split('\t').drop(1).chunked(3).filter { it.size == 3 }.associate { (pkg, id, title) -> pkg to CaptureTag.Game(id, title) }
+        val line = Access.tool(GameTool::class.java, asked.joinToString(" ")).orEmpty()
+        val answers = line.split('\t').drop(1).chunked(3).filter { it.size == 3 }.associateBy { it[0] }
+        val (named, not) = asked.partition { !answers[it]?.get(1).isNullOrEmpty() }
+        not.forEach { Journal.note("no game name for $it: ${answers[it]?.get(2) ?: "no answer"}") }
+        return named.associateWith { pkg -> answers.getValue(pkg).let { (_, id, title) -> CaptureTag.Game(id, title) } }
     }
 
     private fun name(target: Target, extension: String) =

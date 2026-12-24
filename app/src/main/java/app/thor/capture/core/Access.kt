@@ -10,6 +10,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import app.thor.capture.root.Recorder
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /** Runs commands with the best access there is: root (AYN's `PServerBinder` service, then `su`, then a Shizuku that runs as root), else the adb shell through Shizuku. Every call blocks: never call from the main thread. */
@@ -21,6 +22,9 @@ object Access {
     @Volatile private var root: ((String) -> String?)? = null
     @Volatile private var checked = false
     private var noted = ""
+
+    /** Why each way to root failed the last time. */
+    private val refused = ConcurrentHashMap<String, String>()
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
@@ -34,7 +38,7 @@ object Access {
         val found = listOf(::pserver, ::su).firstOrNull(::isRoot)
         root = found
         checked = true
-        val access = "root ${found?.name}, Shizuku ${Shell.state(app)}"
+        val access = "root ${found?.name ?: "none $refused"}, Shizuku ${Shell.state(app)}"
         if (access != noted) Journal.note(access)
         noted = access
         return level()
@@ -90,8 +94,8 @@ object Access {
     /** A refusal prints nothing and fails. */
     private fun su(command: String): String? = runCatching {
         val process = start("su", "-c", command)
-        process.inputStream.bufferedReader().readText().takeIf { it.isNotEmpty() || process.waitFor() == 0 }
-    }.getOrNull()
+        process.inputStream.bufferedReader().readText().also { check(it.isNotEmpty() || process.waitFor() == 0) { "exit ${process.exitValue()}" } }
+    }.onFailure { refused["su"] = it.toString() }.getOrNull()
 
     private fun pserver(command: String): String? {
         if (command.length <= 250 && '\n' !in command) return transact(command)
@@ -119,5 +123,5 @@ object Access {
             data.recycle()
             reply.recycle()
         }
-    }.getOrNull()
+    }.onFailure { refused["pserver"] = (it.cause ?: it).toString() }.getOrNull()
 }

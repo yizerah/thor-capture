@@ -104,17 +104,19 @@ class CaptureService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        val button = button(event) ?: return false.also { noteUnused(event) }
+        val button = button(event)
+        noteFirst(event, button)
+        if (button == null) return false
         if (event.action == KeyEvent.ACTION_UP) return engine.up(button)
         return if (event.repeatCount > 0) engine.consumed(button) else engine.down(button)
     }
 
-    private val unused = HashSet<Pair<Int, Int>>()
+    private val pressed = HashSet<Triple<Int, Int, Int>>()
 
-    /** A key no combo can use, noted the first time: the Home or brand button of an untried device may be one. Never what is typed. */
-    private fun noteUnused(event: KeyEvent) {
-        if (event.isPrintingKey || !unused.add(event.deviceId to event.keyCode)) return
-        Journal.note("unused key ${KeyEvent.keyCodeToString(event.keyCode)}, scan code ${event.scanCode}, from ${event.device?.name}")
+    /** The first press of each key and the button it was taken for: an untried device may report another one. Never what is typed. */
+    private fun noteFirst(event: KeyEvent, button: Button?) {
+        if (!pressed.add(Triple(event.deviceId, event.keyCode, event.scanCode)) || event.isPrintingKey) return
+        Journal.note("${KeyEvent.keyCodeToString(event.keyCode)}, scan code ${event.scanCode}, from ${event.device?.name}: ${button ?: "not used"}")
     }
 
     private fun button(event: KeyEvent): Button? {

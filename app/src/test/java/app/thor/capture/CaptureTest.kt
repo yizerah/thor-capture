@@ -170,6 +170,10 @@ class CaptureTest {
         assertEquals(6, fields.size)
     }
 
+    @Test fun aFailedLookupSaysWhyInItsOwnFields() {
+        assertEquals(listOf("a", "", "java.lang.IllegalStateException: not running"), GameTool.answer(listOf("a"), 500) { error("not\trunning") })
+    }
+
     @Test fun theToolAnswersBeforeTheAppGivesUp() {
         assertTrue(GameTool.WAIT in 1..GameTool.DEADLINE - 1_000)
     }

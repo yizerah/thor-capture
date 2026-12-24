@@ -59,11 +59,14 @@ object GameTool {
         Runtime.getRuntime().halt(0)
     }
 
-    /** `pkg, id, title` of each game found within [waitMs]. A package whose lookup hangs on a /proc read is left out. */
+    /** `pkg, id, title` of each game found within [waitMs], or `pkg, (empty), why not`. A package whose lookup hangs on a /proc read is left out. */
     fun answer(pkgs: List<String>, waitMs: Long, find: (String) -> Game?): List<String> {
         val fields = CopyOnWriteArrayList<String>()
         val workers = pkgs.map { pkg ->
-            thread(isDaemon = true) { runCatching { find(pkg)?.let { fields.addAll(listOf(pkg, it.id, it.title)) } } }
+            thread(isDaemon = true) {
+                runCatching { find(pkg)?.let { fields.addAll(listOf(pkg, it.id, it.title)) } }
+                    .onFailure { fields.addAll(listOf(pkg, "", clean(it.toString()))) }
+            }
         }
         val end = System.currentTimeMillis() + waitMs
         workers.forEach { it.join(maxOf(1, end - System.currentTimeMillis())) }
@@ -138,18 +141,18 @@ object GameTool {
             .take(120).dropLastWhile { it.isHighSurrogate() }.trim()
             .ifEmpty { "Game" }
 
-    private fun gameOf(pkg: String): Game? {
+    private fun gameOf(pkg: String): Game {
         val uid = Os.stat("/data/data/$pkg").st_uid
         val pids = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }
             .filter { runCatching { Os.stat("/proc/$it").st_uid == uid }.getOrDefault(false) }
-        if (pids.isEmpty()) return null
+        check(pids.isNotEmpty()) { "not running" }
         return when {
             pkg.startsWith("com.retroarch") -> retroArch(pids)
             pkg == GAMENATIVE -> gameNative(pids)
             pkg == DROIDDECK -> droidDeck(pids)
             pkg == PEANUTS -> peanuts(pids)
             else -> emulator(pkg, pids)
-        }
+        } ?: error("${pids.size} processes, ${openPaths(pids).count(extension::containsMatchIn)} open game files")
     }
 
     private fun cmdline(pid: Int): String = runCatching { File("/proc/$pid/cmdline").readText() }.getOrDefault("")

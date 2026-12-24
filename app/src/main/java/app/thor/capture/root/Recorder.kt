@@ -58,6 +58,13 @@ internal fun landscapeRotation(rotation: Int, width: Int, height: Int) = if ((ro
 /** The quarter turns a screen at [rotation] is away from its [landscape] rotation. */
 internal fun quarterTurns(rotation: Int, landscape: Int) = (rotation - landscape + 4) % 4
 
+/** The loudest of the first [count] samples and [before]. */
+internal fun loudest(samples: ShortArray, count: Int, before: Int): Int {
+    var most = before
+    for (i in 0 until count) most = maxOf(most, abs(samples[i].toInt()))
+    return most
+}
+
 /** Whether a screen of this size at [rotation] is wide but held the other way round from its landscape rotation. */
 internal fun upsideDown(rotation: Int, width: Int, height: Int) =
     quarterTurns(rotation, landscapeRotation(rotation, width, height)) == 2
@@ -253,11 +260,13 @@ object Recorder {
 
         /** The rotation (0 or 1) at which this screen is wider than tall; the picture is laid out in that frame. */
         val landscape = landscapeRotation(rotation, width, height)
+
+        override fun toString() = "display $id: ${width}x$height, rotation $rotation"
     }
 
     private fun record(output: FileDescriptor, ids: List<Int>, audio: String, fps: Int, size: Int): List<Box> {
         val screens = ids.map(::Screen)
-        note(screens.joinToString { "display ${it.id}: ${it.width}x${it.height}, rotation ${it.rotation}" })
+        note(screens.joinToString())
         // needs the main looper, and a failure here must end the run before anything is written
         val context = systemContext()
         val sound = audio != "none"
@@ -290,6 +299,7 @@ object Recorder {
                 if (now.rotation != source.rotation) {
                     mirror.turn(now)
                     source.rotation = now.rotation
+                    note("$now")
                 }
             }
         }
@@ -338,6 +348,7 @@ object Recorder {
                     val count = source.fresh.getAndSet(0)
                     if (count > 0) missed.getValue(source).drawn(now, came, pace.late(came))
                     repeat(count) { source.texture.updateTexImage() }
+                    source.drawn += count
                     count > 0
                 }
                 draw(leading(new, before).texture.timestamp)
@@ -353,6 +364,7 @@ object Recorder {
             }
         }
 
+        note(sources.joinToString { "display ${it.screen.id}: ${it.drawn} pictures" })
         mirrors.forEach { guard { it.close() } }
         guard { video.signalEndOfInputStream() }
         videoDrain.join(8000)
@@ -559,6 +571,7 @@ object Recorder {
 
     private class Source(val screen: Screen, val id: Int, val area: Rect, handler: Handler, arrived: Semaphore) {
         var rotation = screen.rotation
+        var drawn = 0
         val fresh = AtomicInteger()
 
         /** When the first of the [fresh] pictures came. */
@@ -693,13 +706,17 @@ object Recorder {
         val mono = ShortArray(FRAMES)
         val start = System.nanoTime() / 1000
         var frames = 0L
+        var played = 0
+        var heard = 0
         while (true) {
             val end = stop.get()
             val got = device?.read(stereo, 0, stereo.size) ?: mic!!.read(mono, 0, FRAMES)
             if (got < 0) error("audio read $got")
             val read = if (device != null) got / 2 else got
+            if (device != null) played = loudest(stereo, got, played)
             if (mic != null) {
                 val spoken = if (device == null) read else mic.read(mono, 0, read, AudioRecord.READ_NON_BLOCKING)
+                heard = loudest(mono, spoken, heard)
                 if (device == null) stereo.fill(0)
                 for (i in 0 until maxOf(spoken, 0)) for (ch in 0..1) {
                     stereo[i * 2 + ch] = (stereo[i * 2 + ch] + mono[i]).coerceIn(-32768, 32767).toShort()
@@ -716,6 +733,7 @@ object Recorder {
         device?.stop()
         mic?.stop()
         drain.join(4000)
+        note("loudest of 32768: " + listOfNotNull(device?.let { "apps $played" }, mic?.let { "microphone $heard" }).joinToString())
     }
 
     private fun microphone(context: Context): AudioRecord = AudioRecord.Builder()
