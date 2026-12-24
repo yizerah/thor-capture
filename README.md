@@ -36,11 +36,11 @@ A screenshot of both screens comes out as one picture:
 Android 13 or later. Supported devices:
 
 - **AYN Thor**
-- **Retroid Pocket Duo**
-- **Retroid Pocket Duo Lite**
-- **Retroid Pocket Duo Lite Plus**
-- **Anbernic RG DDS**
-- **Anbernic RG DS**
+- **Retroid Pocket Duo** (beta)
+- **Retroid Pocket Duo Lite** (beta)
+- **Retroid Pocket Duo Lite Plus** (beta)
+- **Anbernic RG DDS** (beta)
+- **Anbernic RG DS** (beta)
 
 Only the AYN Thor has been tested on real hardware.
 
@@ -55,7 +55,7 @@ Recording and game names need the device's script service. On the AYN Thor, turn
 ## What it does with root and accessibility
 
 - The accessibility service receives button presses and takes the screenshots. Which apps are on screen is read only at the moment of a capture.
-- Through the script service it runs commands as root: turning the service on, recording the screens, finding which screen has the controller, showing touches while recording, and reading which game an emulator is running.
+- Through the script service it runs commands as root: turning the service on, recording the screens, finding which screen has the controller, showing touches while recording, switching the top screen to 120 Hz for a 120 fps recording, passing on presses of the AYN button that are not part of a combo, and reading which game an emulator is running.
 - The app has no internet permission.
 
 ## Build
@@ -67,4 +67,4 @@ With JDK 17+ and the Android SDK (platform 35):
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Built with AndroidX and Jetpack Compose (Apache License 2.0).
+Built with AndroidX and Jetpack Compose (Apache License 2.0), and the [Shizuku API](https://github.com/RikkaApps/Shizuku-API) (MIT License).
