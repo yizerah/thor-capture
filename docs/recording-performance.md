@@ -29,7 +29,6 @@ How much of its stated limit the video chip of each device needs for a recording
 | &emsp;640×480 | top | 7 % | 11 % | 15 % | – |
 | &emsp;640×480 | bottom | 7 % | 11 % | 15 % | – |
 
-🟡 50 % or more, 🔴 80 % or more of the limit.
 
 The limits (16×16 blocks per second for H.264) come from the chip makers' own configuration files: 3,916,800 for the Thor, 1,944,000 for the Duo and Duo Lite Plus, 979,200 for the Duo Lite and 2,073,600 for the Thor Lite and RG DDS. The RG DS has the lowest, 489,600 (from the data sheet of its chip: 1080p at 60 fps), but its pictures are also the smallest. The real speed can be different.
 
