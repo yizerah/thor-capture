@@ -209,6 +209,11 @@ class RecorderTest {
     @Test fun oneScreenIsDrawnAtOnceAndTwoAreGathered() {
         assertEquals(0L, Pace(16_000_000, 1).wait(1_000_000_000, true))
         assertEquals(4_000_000L, Pace(16_000_000, 2).wait(1_000_000_000, true))
+        val pace = Pace(16_000_000, 2)
+        pace.drawn(1_000_000_000, 1_010_000_000)
+        assertEquals(0L, pace.wait(1_020_000_000, true))
+        pace.drawn(1_020_000_000, 1_022_000_000)
+        assertEquals(4_000_000L, pace.wait(1_040_000_000, true))
     }
 
     @Test fun aSlowerScreenDoesNotShakeTheOther() {
